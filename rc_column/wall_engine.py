@@ -1073,6 +1073,37 @@ def wall_tcvn_full(winp, conc, steel, model: str = "3line",
             "note": f"Vùng biên: lỗi khi tính: {_b_ex}",
         }
 
+    # --- Cấu tạo & ρmin TCVN (lát A4, 2026-12-08): TCVN 5574:2018
+    # §10.3.3/§10.4 (xem rc_column/wall_detailing.py). Chỉ thay dict
+    # detailing/ok_detail; không chạm N–M/cắt/vùng biên/trượt. Lỗi ->
+    # ok=None (pending), không đánh sập kết quả khác. Không gắn cờ
+    # kháng chấn: cấu tạo kiểm cho mọi tổ hợp (DCM bật hay tắt).
+    try:
+        from .wall_detailing import check_wall_detailing_tcvn
+        from .wall_shear import wall_shear_geometry
+        _h0_in = None
+        if _is_poly:
+            _pgeom_d = wall_shear_geometry_poly(winp)
+            _rot_d = int(getattr(winp, "rot_deg", 0) or 0) % 360
+            _gi_d = (_pgeom_d["geom_out"] if _rot_d in (90, 270)
+                     else _pgeom_d["geom_in"])
+            _h0_in = float(_gi_d["h0"]) if _gi_d else None
+        else:
+            _h0_in = float(
+                wall_shear_geometry(winp, Lw, tw)["h0"])
+        _detailing = check_wall_detailing_tcvn(
+            winp, sec=sec, meta=meta, Ag=Ag, Lw=Lw, tw=tw,
+            h0_in=_h0_in, l0_in=l0_in_m * 1000.0, boundary=_boundary,
+            axis_in=_axis_in_rot,
+            rot_deg=(int(getattr(winp, "rot_deg", 0) or 0) % 360
+                     if _is_poly else 0))
+    except Exception as _d_ex:
+        _detailing = {
+            "items": [], "ok": None, "As_vert": None,
+            "mu_s_min": None, "l0_h": None,
+            "note": f"Cấu tạo: lỗi khi tính: {_d_ex}",
+        }
+
     return {
         "member_type": "wall", "std": "tcvn",
         "winp": winp, "sec": sec, "meta": meta, "model": model,
@@ -1120,7 +1151,7 @@ def wall_tcvn_full(winp, conc, steel, model: str = "3line",
         "shear_out": shear_out,
         "sliding": {"V_cap": None, "dc": None, "ok": None,
                     "mu": None, "parts": {}, "note": PENDING_SLIDING},
-        "detailing": [], "ok_detail": None,
+        "detailing": _detailing, "ok_detail": _detailing.get("ok"),
         "ok_all": bool(r["ok"]),
         "checks_included": (["N-M"]
                             + (["shear_in"]
@@ -1128,13 +1159,17 @@ def wall_tcvn_full(winp, conc, steel, model: str = "3line",
                             + (["shear_out"]
                                if shear_out.get("ok") is not None else [])
                             + (["boundary"]
-                               if _boundary.get("ok") is not None else [])),
+                               if _boundary.get("ok") is not None else [])
+                            + (["detailing"]
+                               if _detailing.get("ok") is not None else [])),
         "checks_pending": ((["boundary"]
                             if _boundary.get("ok") is None else [])
                            + (["shear_in"]
                               if shear_in.get("ok") is None else [])
                            + (["shear_out"]
                               if shear_out.get("ok") is None else [])
-                           + ["sliding", "detailing"]),
+                           + (["detailing"]
+                              if _detailing.get("ok") is None else [])
+                           + ["sliding"]),
         "details": details,
     }

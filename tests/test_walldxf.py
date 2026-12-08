@@ -380,7 +380,9 @@ def test_dxf_arbitrary_and_rotation():
     assert f["shear_in"]["V_cap"] is not None
     # Trục x, chỉ 1 đỉnh lõm -> ngoài MP tính bình thường.
     assert f["shear_out"]["V_cap"] is not None
-    assert f["checks_included"] == ["N-M", "shear_in", "shear_out"]
+    # Lát A4: "detailing" đã tính (ok khác None) nên có trong included.
+    assert f["checks_included"] == ["N-M", "shear_in", "shear_out",
+                                    "detailing"]
     # Xoay 90° + hoán đổi tải theo quy ước trục x (như
     # test_wallnm_poly): M_in' = -M_in, M_out' = M_out.
     w90 = _base(section_type="dxf", dxf_poly=poly, dxf_bars=bars,

@@ -23,7 +23,8 @@ QUY TẮC (theo AGENTS.md + spec detail_format_spec.md §4/§4b/§4c):
 - KHÔNG có banner/kết luận chung: mỗi phần kết luận riêng ngay
   dưới phần đó (mục 3 độ mảnh, mục 6 N–M, mục 7 diễn giải lại
   N–M, mục 8 cắt trong/ngoài MP + trượt CHƯA KIỂM, mục 9 vùng
-  biên TCVN từ lát A1 + phần CHƯA KIỂM còn lại (cấu tạo/trượt)).
+  biên TCVN từ lát A1 + cấu tạo từ lát A4 + phần CHƯA KIỂM còn
+  lại (trượt)).
   Khóa "ok_all" vẫn giữ trong dict kết quả (= ok N–M) chỉ để
   tương thích file/code cũ — không còn render thành banner và
   không được dùng làm kết luận tổng.
@@ -1009,6 +1010,24 @@ def build_wall_detail_sections(full):
             f"đa giác trong tiêu chuẩn — cần thẩm tra xác nhận "
             f"trước khi dùng cho thiết kế chính thức.")
     bnd = full.get("boundary") or {}
+    # Dòng cấu tạo (lát A4, 2026-12-08): khi engine đã tính (ok khác
+    # None) thì hiển thị đúng dict đã lưu, từng hạng + điều khoản;
+    # khi ok None giữ văn bản CHƯA KIỂM. Dùng chung cho cả 2 nhánh
+    # thẻ vùng biên vì cấu tạo không gắn cờ kháng chấn.
+    det = full.get("detailing") or {}
+    _det_items = det.get("items") or []
+    if det.get("ok") is None:
+        _det_lines = ["Cấu tạo / ρmin: CHƯA KIỂM — "
+                      + (det.get("note") or "lát sau") + "."]
+    else:
+        _det_lines = []
+        for _it in _det_items:
+            _ok = _it.get("ok")
+            _verdict = ("ĐẠT" if _ok is True else
+                        "KHÔNG ĐẠT" if _ok is False else "CHƯA KIỂM")
+            _det_lines.append(
+                f"{_it.get('title')} ({_it.get('clause')}): "
+                f"{_verdict} — {_it.get('note') or ''}")
     # Thẻ vùng biên (lát A1, 2026-12-08): khi engine đã tính (ok khác
     # None) thì hiển thị đúng dict đã lưu; khi ok None (DCM tắt / lỗi)
     # giữ nguyên văn bản CHƯA KIỂM cũ để test + file cũ không đổi.
@@ -1021,7 +1040,7 @@ def build_wall_detail_sections(full):
              f"(chỉ ghi nhận, chưa đối chiếu yêu cầu)",
              "Vùng biên (tiêu chí kích hoạt, Lb yêu cầu, ρ vùng "
              "biên, đai vùng biên): CHƯA KIỂM — lát 3.",
-             "Cấu tạo / ρmin: CHƯA KIỂM — lát 3."],
+             *_det_lines],
             "CHƯA KIỂM")
     else:
         _tie = bnd.get("tie") or {}
@@ -1060,7 +1079,7 @@ def build_wall_detail_sections(full):
             "ωwd bố trí và công thức đầy đủ (5.20) cần μφ/q0 — hoãn "
             "sang v1b, không bịa số. Lc theo biến dạng ở (6) cũng "
             "hoãn sang v1b; v1 chỉ kiểm sàn Lc.",
-            "Cấu tạo / ρmin: CHƯA KIỂM — lát sau.",
+            *_det_lines,
         ]
         _bnd_card = _card(
             "Vùng biên TCVN (TCVN 9386-1:2025 §5.4.3.4, DCM)",

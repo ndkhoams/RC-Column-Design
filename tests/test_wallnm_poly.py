@@ -192,11 +192,13 @@ def test_poly_biaxial_on_envelope():
         assert f["shear_in"]["V_cap"] is not None
         if st in ("c-core", "u-core"):
             assert f["shear_out"]["V_cap"] is None
-            assert f["checks_included"] == ["N-M", "shear_in"]
+            # Lát A4: "detailing" đã tính nên có trong included.
+            assert f["checks_included"] == ["N-M", "shear_in",
+                                            "detailing"]
         else:
             assert f["shear_out"]["V_cap"] is not None
             assert f["checks_included"] == ["N-M", "shear_in",
-                                            "shear_out"]
+                                            "shear_out", "detailing"]
         _biaxial_check(f)
 
 
