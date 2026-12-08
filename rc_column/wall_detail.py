@@ -496,6 +496,22 @@ def build_wall_detail_sections(full):
                     f"{_verdict} — {_it.get('note') or ''}")
         _bnd_ref = ("ACI 318-19 §18.10.6" if _is_aci
                     else "EN 1998-1 §5.4.3.4")
+        _bnd = full.get("boundary") or {}
+        _bnd_items = _bnd.get("items") or []
+        if _bnd.get("ok") is None:
+            _bnd_lines = ["Vùng biên: CHƯA KIỂM — "
+                          + (_bnd.get("note") or "lát sau") + "."]
+            _bnd_verdict = "CHƯA KIỂM"
+        else:
+            _bnd_lines = [_bnd.get("note") or ""]
+            for _it in _bnd_items:
+                _ok = _it.get("ok")
+                _verdict = ("ĐẠT" if _ok is True else
+                            "KHÔNG ĐẠT" if _ok is False else "CHƯA KIỂM")
+                _bnd_lines.append(
+                    f"{_it.get('title')} ({_it.get('clause')}): "
+                    f"{_verdict} — {_it.get('note') or ''}")
+            _bnd_verdict = ("ĐẠT" if _bnd.get("ok") else "KHÔNG ĐẠT")
         _sections.append({
             "num": 6, "title": "CẤU TẠO & PHẦN CHƯA KIỂM",
             "ref": _std_name,
@@ -508,8 +524,7 @@ def build_wall_detail_sections(full):
                       ("KHÔNG ĐẠT" if _det.get("ok") is False
                        else "CHƯA KIỂM")),
                 _card("Vùng biên", _bnd_ref,
-                      ["Vùng biên: CHƯA KIỂM — lát A2b."],
-                      "CHƯA KIỂM"),
+                      _bnd_lines, _bnd_verdict),
                 _card("Trượt mạch ngừng", "A5",
                       ["Trượt tại mạch ngừng thi công: CHƯA KIỂM — lát A5."],
                       "CHƯA KIỂM"),

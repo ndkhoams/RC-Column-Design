@@ -29,8 +29,10 @@ checks_included, checks_pending, slend, sec, meta, winp, details.
   vĩnh viễn).
 - Cấu tạo: EN 1992-1-1 §9.6.2/§9.6.3/§9.6.4 —
   xem wall_detailing_aci_ec2.py.
-- Vùng biên EC2/EN 1998-1 (§5.4.3.4 DCM): CHƯA LÀM ở lát này —
-  boundary ok=None, pending, ghi rõ "lát A2b".
+- Vùng biên EC2/EN 1998-1 (§5.4.3.4 DCM): lát A2b — DCM bật ->
+  bắt buộc (trừ miễn (7)), Lc sàn, ρ ≥ 0,5%, đai (5.18),
+  νd ≤ 0,4, ε_edge điểm thiết kế (máy parabola-rectangle, chỉ
+  ghi nhận — xem rc_column/wall_boundary_aci_ec2.py).
 - Trượt mạch ngừng: CHƯA KIỂM — sliding ok=None, pending lát A5
   (theo EC2 §6.2.5, không mượn công thức chéo chuẩn).
 - PDF: không đổi (giữ gate pdf_mixin.py, GĐ B).
@@ -49,8 +51,8 @@ from .ec2_checker import (EC2Capacity, ec2_design_moment,
                           ec2_second_order_stiffness)
 from .checker import section_inertia
 from .wall_detailing_aci_ec2 import check_wall_detailing_ec2
-from .wall_engine import _rot_vec_inv
-from .wall_engine_common import (PENDING_BOUNDARY_A2, PENDING_SLIDING_A2,
+from .wall_engine import _rot_vec, _rot_vec_inv
+from .wall_engine_common import (PENDING_SLIDING_A2,
                                  assemble_wall_result, wall_alpha,
                                  wall_l0_m, wall_loads, wall_pending_dict,
                                  wall_poly_frame, wall_rect_frame,
@@ -324,7 +326,7 @@ def wall_ec2_full(winp, conc, steel, model: str = "ec2",
         details.append(f"Chiều cao vùng nén tại điểm biên B: "
                        f"c = {c_neutral:.0f} mm")
     details.append(f"Ứng suất nén mép (đàn hồi): σ = {sigma_edge:.2f} MPa "
-                   f"(tiêu chí vùng biên xét ở lát A2b)")
+                   f"(chỉ ghi nhận; vùng biên EC2 xem mục 6)")
 
     # --- Cắt: tính SAU và ĐỘC LẬP với N–M; lỗi 1 phương chỉ làm
     # phương đó pending. DCM 1,5× chỉ cắt trong MP.
@@ -421,8 +423,34 @@ def wall_ec2_full(winp, conc, steel, model: str = "ec2",
     details.append("Trượt mạch ngừng chân vách: CHƯA kiểm — "
                    + PENDING_SLIDING_A2)
 
-    # --- Vùng biên EC2/EN 1998-1 (§5.4.3.4 DCM): lát A2b — pending ---
-    boundary = wall_pending_dict("boundary", PENDING_BOUNDARY_A2)
+    # --- Vùng biên EC2/EN 1998-1 (§5.4.3.4 DCM): lát A2b — chỉ thay
+    # dict boundary; không chạm N–M/cắt. Lỗi -> ok=None (pending),
+    # không đánh sập kết quả N–M/cắt.
+    try:
+        from .wall_boundary_aci_ec2 import check_wall_boundary_ec2
+        _b_rot = 0
+        _b_u_min, _b_u_max = -Lw / 2.0, Lw / 2.0
+        if is_poly:
+            _b_rot = int(getattr(winp, "rot_deg", 0) or 0) % 360
+            _b_verts = (getattr(sec, "poly_verts", None) or [[]])[0] or []
+            if _b_verts:
+                _b_uv = []
+                for (_vx, _vy) in _b_verts:
+                    _brx, _bry = _rot_vec(_vx, _vy, _b_rot)
+                    _b_uv.append(_brx if axis_in_rot == "x" else _bry)
+                _b_u_min, _b_u_max = min(_b_uv), max(_b_uv)
+        boundary = check_wall_boundary_ec2(
+            winp, conc, steel, cap=cap, sec=sec, N=N, M_in_d=M_in_d,
+            M_out_d=M_out_d, Mx_d=Mx_d, My_d=My_d, Ag=Ag, Lw=Lw,
+            tw=tw, c_neutral=c_neutral, axis_in=axis_in_rot,
+            rot_deg=_b_rot, u_min=_b_u_min, u_max=_b_u_max,
+            stype=stype, seismic=bool(seismic_shear))
+    except Exception as _b_ex:
+        boundary = wall_pending_dict(
+            "boundary",
+            "Vùng biên EC2 (§5.4.3.4): lỗi khi tính: "
+            f"{_b_ex}")
+    details.append(f"Vùng biên EC2 (§5.4.3.4): {boundary['note']}")
     sliding = wall_pending_dict("sliding", PENDING_SLIDING_A2)
 
     # --- Cấu tạo & ρmin EC2 §9.6 ---

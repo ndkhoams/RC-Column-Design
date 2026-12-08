@@ -25,8 +25,9 @@ checks_included, checks_pending, slend, sec, meta, winp, details.
 - Cấu tạo: Table 11.6.1 / §11.6.2 / §11.7.2.1 (ordinary),
   §18.10.2.1/§18.10.2.2/§18.10.4.3 (special) —
   xem wall_detailing_aci_ec2.py.
-- Vùng biên ACI (§18.10.6): CHƯA LÀM ở lát này — boundary
-  ok=None, pending, ghi rõ "lát A2b".
+- Vùng biên ACI (§18.10.6): lát A2b — trigger σ > 0,2f'c (§18.10.6.3),
+  c danh nghĩa tại (Pu, Mn), (a)-(k) + §18.10.6.5 khi không kích
+  hoạt (xem rc_column/wall_boundary_aci_ec2.py).
 - Trượt mạch ngừng: CHƯA KIỂM — sliding ok=None, pending lát A5
   (theo ACI §22.9, không mượn công thức chéo chuẩn).
 - PDF: không đổi (giữ gate pdf_mixin.py, GĐ B).
@@ -47,8 +48,8 @@ from .aci_checker import (ACICapacity, aci_neutral_axis_at_N,
 from .aci_materials import ACISteel, phi_factor
 from .checker import section_inertia
 from .wall_detailing_aci_ec2 import check_wall_detailing_aci
-from .wall_engine import _rot_vec_inv
-from .wall_engine_common import (PENDING_BOUNDARY_A2, PENDING_SLIDING_A2,
+from .wall_engine import _rot_vec, _rot_vec_inv
+from .wall_engine_common import (PENDING_SLIDING_A2,
                                  assemble_wall_result, wall_alpha,
                                  wall_l0_m, wall_loads, wall_pending_dict,
                                  wall_poly_frame, wall_rect_frame,
@@ -357,7 +358,7 @@ def wall_aci_full(winp, conc, steel, model: str = "aci",
         details.append(f"Chiều cao vùng nén tại điểm biên B: "
                        f"c = {c_neutral:.0f} mm")
     details.append(f"Ứng suất nén mép (đàn hồi): σ = {sigma_edge:.2f} MPa "
-                   f"(tiêu chí vùng biên xét ở lát A2b)")
+                   f"(tiêu chí kích hoạt vùng biên §18.10.6.3 — xem mục 6)")
 
     # --- Cắt: tính SAU và ĐỘC LẬP với N–M; lỗi 1 phương chỉ làm
     # phương đó pending. DCM/special chỉ cắt trong MP.
@@ -470,8 +471,35 @@ def wall_aci_full(winp, conc, steel, model: str = "aci",
     details.append("Trượt mạch ngừng chân vách: CHƯA kiểm — "
                    + PENDING_SLIDING_A2)
 
-    # --- Vùng biên ACI (§18.10.6): lát A2b — pending ---
-    boundary = wall_pending_dict("boundary", PENDING_BOUNDARY_A2)
+    # --- Vùng biên ACI (§18.10.6): lát A2b — chỉ thay dict
+    # boundary; không chạm N–M/cắt. Lỗi -> ok=None (pending),
+    # không đánh sập kết quả N–M/cắt.
+    try:
+        from .wall_boundary_aci_ec2 import check_wall_boundary_aci
+        _b_rot = 0
+        _b_u_min, _b_u_max = -Lw / 2.0, Lw / 2.0
+        if is_poly:
+            _b_rot = int(getattr(winp, "rot_deg", 0) or 0) % 360
+            _b_verts = (getattr(sec, "poly_verts", None) or [[]])[0] or []
+            if _b_verts:
+                _b_uv = []
+                for (_vx, _vy) in _b_verts:
+                    _brx, _bry = _rot_vec(_vx, _vy, _b_rot)
+                    _b_uv.append(_brx if axis_in_rot == "x" else _bry)
+                _b_u_min, _b_u_max = min(_b_uv), max(_b_uv)
+        boundary = check_wall_boundary_aci(
+            winp, conc, steel, cap=cap, sec=sec, N=N, M_in=M_in,
+            V_in=V_in, Ag=Ag, Lw=Lw, tw=tw, Ig_in=Ig_in,
+            d_edge=d_edge, sigma_edge=sigma_edge,
+            alpha_solver_deg=alpha_solver, c_neutral=c_neutral,
+            axis_in=axis_in_rot, rot_deg=_b_rot,
+            u_min=_b_u_min, u_max=_b_u_max, stype=stype,
+            fyt_MPa=fyt_sw, seismic=bool(special))
+    except Exception as _b_ex:
+        boundary = wall_pending_dict(
+            "boundary",
+            f"Vùng biên ACI (§18.10.6): lỗi khi tính: {_b_ex}")
+    details.append(f"Vùng biên ACI (§18.10.6): {boundary['note']}")
     sliding = wall_pending_dict("sliding", PENDING_SLIDING_A2)
 
     # --- Cấu tạo & ρmin ACI ---

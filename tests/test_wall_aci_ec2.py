@@ -115,9 +115,10 @@ def test_aci_special_sample_shear_out_and_detailing():
     assert sh["ok"] is True
     assert full["detailing"]["ok"] is True
     assert full["checks_included"] == ["N-M", "shear_in",
-                                       "shear_out", "detailing"]
-    assert full["checks_pending"] == ["boundary", "sliding"]
-    assert full["boundary"]["ok"] is None
+                                       "shear_out", "boundary",
+                                       "detailing"]
+    assert full["checks_pending"] == ["sliding"]
+    assert full["boundary"]["ok"] is True  # A2b: §18.10.6.5
     assert full["sliding"]["ok"] is None
 
 
@@ -202,9 +203,10 @@ def test_ec2_dcm_sample_shear_out_and_detailing():
     assert sh["ok"] is True
     assert full["detailing"]["ok"] is True
     assert full["checks_included"] == ["N-M", "shear_in",
-                                       "shear_out", "detailing"]
-    assert full["checks_pending"] == ["boundary", "sliding"]
-    assert full["boundary"]["ok"] is None
+                                       "shear_out", "boundary",
+                                       "detailing"]
+    assert full["checks_pending"] == ["sliding"]
+    assert full["boundary"]["ok"] is True  # A2b + D3: EC2 không yêu cầu vùng biên (ε_edge=0,00126 ≤ 0,0035)
     assert full["sliding"]["ok"] is None
 
 

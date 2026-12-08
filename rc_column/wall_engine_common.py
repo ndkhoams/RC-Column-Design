@@ -19,9 +19,6 @@ from .wall_m2m3 import build_wall_m2m3
 from .wall_section import build_wall_section, wall_dims
 from .wall_shear_aci_ec2 import aci_shear_wall_geometry
 
-PENDING_BOUNDARY_A2 = ("Vùng biên: CHƯA KIỂM ở lát A2 — vùng biên "
-                       "ACI (§18.10.6) / EC2-EN 1998-1 (§5.4.3.4) "
-                       "làm ở lát A2b.")
 PENDING_SLIDING_A2 = ("Trượt mạch ngừng chân vách: CHƯA KIỂM — "
                       "làm ở lát A5 theo điều khoản của từng chuẩn "
                       "(ACI §22.9 / EC2 §6.2.5), không mượn công thức "
