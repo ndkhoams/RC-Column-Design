@@ -287,6 +287,247 @@ def build_wall_detail_sections(full):
                 "boundary": "Tập trung vùng biên"}.get(mode, "Lát 1 cũ")
     pd_method = str(sl.get("pd_method") or "tcvn")
 
+    # ================= NHÁNH ACI/EC2 (lát A2) =================
+    # Đường TCVN phía dưới giữ nguyên; nhánh này dùng chung helper
+    # _card và chỉ đọc dict kết quả đã lưu (không tính lại). Các mục
+    # riêng TCVN (Rb/Rs, η TCVN, vùng biên TCVN, Qb) không xuất hiện
+    # ở nhánh này.
+    _std = str(full.get("std", "tcvn") or "tcvn")
+    if _std in ("aci", "ec2"):
+        _is_aci = _std == "aci"
+        _std_name = "ACI 318-19" if _is_aci else "EC2 EN 1992-1-1"
+        _sections = []
+        # ---- Mục 1: vật liệu ----
+        if _is_aci:
+            _conc_lines = [
+                f"f'c = {_fm(conc.fc)} MPa",
+                f"Ec = 4700√f'c = {_fm(conc.Ec)} MPa;  εcu = 0,003",
+                f"β1 = {_fm(conc.beta1)};  khối ứng suất 0,85·f'c",
+            ]
+            _steel_lines = [
+                f"fy = {_fm(steel.fy)} MPa;  Es = {_fm(steel.Es)} MPa",
+                f"εy = fy/Es = {_f(steel.eps_y, 5)}",
+            ]
+            _conc_ref = "ACI 318-19 §19.2.2 & §22.2.2"
+            _steel_ref = "ACI 318-19 §20.2.2"
+        else:
+            _conc_lines = [
+                f"fck = {_fm(conc.fck)} MPa;  fcd = {_fm(conc.fcd)} MPa",
+                f"Ecm = {_fm(conc.Ecm)} MPa;  εcu = 0,0035",
+                f"λ = {_fm(conc.lam)};  η = {_fm(conc.eta)} "
+                f"(khối ứng suất chữ nhật §6.1)",
+            ]
+            _steel_lines = [
+                f"fyk = {_fm(steel.fyk)} MPa;  "
+                f"fyd = {_fm(steel.fyd)} MPa",
+                f"Es = {_fm(steel.Es)} MPa;  "
+                f"εyd = {_f(steel.eps_yd, 5)}",
+            ]
+            _conc_ref = "EN 1992-1-1 §3.1.6 & §5.8.6"
+            _steel_ref = "EN 1992-1-1 §3.2.7"
+        _sections.append({
+            "num": 1, "title": "VẬT LIỆU",
+            "ref": _std_name,
+            "cards": [
+                _card("Bê tông", _conc_ref, _conc_lines),
+                _card("Cốt thép dọc", _steel_ref, _steel_lines),
+            ]})
+        # ---- Mục 2: tiết diện & thép ----
+        _sec_lines = [
+            f"Lw × tw (hiệu dụng sau xoay {rot}°) = "
+            f"{Lw_eff:.0f} × {tw_eff:.0f} mm",
+            f"Ag = {Ag:,.0f} mm²",
+            f"Lớp bảo vệ cốt đai, c = {float(winp.cover):.0f} mm "
+            f"(c_dọc = c + dia_h = "
+            f"{cover_long(float(winp.cover), float(getattr(winp, 'dia_h', 0.0) or 0.0)):.0f} mm)",
+        ]
+        _steel2_lines = [f"Chế độ: {mode_txt}"]
+        _layout_txt = meta.get("layout_text")
+        if _layout_txt:
+            _steel2_lines += _wrap(_layout_txt)
+        else:
+            _steel2_lines.append(
+                f"{len(sec.rebars)} thanh — As = {As:,.0f} mm²")
+        for zname, zn, zdia in (meta.get("zones") or []):
+            from .sections import bar_area as _ba
+            _steel2_lines.append(
+                f"{zname}: {zn} thanh d{zdia:.0f} — "
+                f"As = {_ba(float(zdia)) * zn:,.0f} mm²")
+        _steel2_lines.append(
+            f"Tổng As = {As:,.0f} mm²;  μ = {mu:.2f}%")
+        for _w in (meta.get("warnings") or []):
+            _steel2_lines += _wrap(f"Cảnh báo bố trí: {_w}")
+        _sections.append({
+            "num": 2, "title": "TIẾT DIỆN & BỐ TRÍ THÉP",
+            "ref": _std_name,
+            "cards": [
+                _card("Tiết diện", "", _sec_lines,
+                      f"{Lw_eff:.0f} × {tw_eff:.0f} mm;  "
+                      f"Ag = {Ag:,.0f} mm²"),
+                _card("Bố trí thép dọc", "", _steel2_lines,
+                      f"{len(sec.rebars)} thanh;  As = {As:,.0f} mm²;  "
+                      f"μ = {mu:.2f}%"),
+            ]})
+        # ---- Mục 3: độ mảnh & bậc 2 ----
+        _l0_in_m = float(sl.get("l0_in", 0.0) or 0.0) / 1000.0
+        _l0_out_m = float(sl.get("l0_out", 0.0) or 0.0) / 1000.0
+        _lam_in = float(sl.get("lambda_in", 0.0) or 0.0)
+        _lam_out = float(sl.get("lambda_out", 0.0) or 0.0)
+        if _is_aci:
+            _fac_lab = "δns (ACI §6.6.4)"
+            _fac_ref = "ACI 318-19 §6.6.4"
+            _lim_line = ("Không có giới hạn λ cứng trong §6.6.4 — "
+                         "phóng đại luôn áp dụng như code cột "
+                         "(không có cổng §6.2.5.1).")
+        else:
+            _fac_lab = "Hệ số hiệu ứng bậc 2 (EC2 §5.8.7)"
+            _fac_ref = "EN 1992-1-1 §5.8.3.1 & §5.8.7"
+            _lim_line = (f"λlim = {_f(sl.get('lambda_lim'), 1)} "
+                         f"(§5.8.3.1); slender khi λ > λlim.")
+        _sl_cards = [
+            _card("L0 & độ mảnh — trong MP", _fac_ref,
+                  [f"L0 = {_f(_l0_in_m, 3)} m;  "
+                   f"λ = {_f(_lam_in, 1)}",
+                   f"{_fac_lab} = {_f(sl.get('factor_in', 1.0), 3)};  "
+                   f"Ncr = {_f(sl.get('Ncr_in'), 0)} kN",
+                   _lim_line]),
+            _card("L0 & độ mảnh — ngoài MP", _fac_ref,
+                  [f"L0 = {_f(_l0_out_m, 3)} m;  "
+                   f"λ = {_f(_lam_out, 1)}",
+                   f"{_fac_lab} = {_f(sl.get('factor_out', 1.0), 3)};  "
+                   f"Ncr = {_f(sl.get('Ncr_out'), 0)} kN",
+                   _lim_line]),
+        ]
+        _sections.append({
+            "num": 3, "title": "CHIỀU DÀI TÍNH TOÁN & BẬC 2",
+            "ref": _fac_ref,
+            "cards": _sl_cards})
+        # ---- Mục 4: N–M ----
+        _nm_lines = [
+            f"N = {_f(N, 1)} kN;  "
+            f"{_sym_in} (trong MP) = {_f(M_in, 1)} kN·m;  "
+            f"{_sym_out} (ngoài MP) = {_f(M_out, 1)} kN·m",
+            f"Mô men thiết kế: {_sym_in}* = {_f(full['M_in_d'], 1)} kN·m;  "
+            f"{_sym_out}* = {_f(full['M_out_d'], 1)} kN·m",
+            f"α = {_f(full['alpha_deg'], 1)}°;  "
+            f"Mα = {_f(full['Malpha'], 1)} kN·m;  "
+            f"Mα,u = {_f(full['M_capacity'], 1)} kN·m",
+            f"B: N = {_f(full['BN'], 1)} kN;  "
+            f"|B| = {_f(math.hypot(float(full['Bx']), float(full['By'])), 1)} kN·m",
+        ]
+        _nm_res = ("ĐẠT" if full["ok"] else "KHÔNG ĐẠT")
+        _sections.append({
+            "num": 4, "title": "KIỂM TRA N–M (SONG TRỤC)",
+            "ref": (_std_name + " — fiber model, strain compatibility"),
+            "cards": [
+                _card("N–M song trục",
+                      "ACI 318-19 §22.4" if _is_aci
+                      else "EN 1992-1-1 §5.8.6",
+                      _nm_lines,
+                      f"D/C = {_f(full['dc'], 3)} → {_nm_res}"),
+            ]})
+        # ---- Mục 5: cắt ----
+        def _sh_card(sh, in_plane):
+            _p = (sh or {}).get("parts") or {}
+            _v = _f(sh.get("V_d"), 1)
+            _vcap = _f(sh.get("V_cap"), 1)
+            _dc = _f(sh.get("dc"), 3)
+            _ok = sh.get("ok")
+            _verd = ("ĐẠT" if _ok else "KHÔNG ĐẠT")
+            if _is_aci:
+                _lines = [
+                    f"V_d = {_v} kN"
+                    + (" (Ve, §18.10.3.1)" if sh.get("seismic_applied")
+                       else ""),
+                    f"φVn = {_vcap} kN (φ = 0,75)",
+                    f"Vn = {_f(_p.get('Vn'), 1)} kN"
+                    if in_plane else
+                    f"Vc = {_f(_p.get('Vc'), 1)} kN;  "
+                    f"Vs = {_f(_p.get('Vs'), 1)} kN",
+                    f"b × d = {_f(_p.get('b'), 0)} × {_f(_p.get('h0'), 0)} mm;  "
+                    f"Asw = {_f(_p.get('Asw'), 0)} mm²",
+                ]
+                _ref = ("ACI 318-19 §18.10.4" if in_plane
+                        else "ACI 318-19 §22.5")
+            else:
+                _lines = [
+                    f"VEd = {_v} kN"
+                    + (" (1,5×V, EN 1998-1 §5.4.2.4(7))"
+                       if sh.get("seismic_applied") else ""),
+                    f"VRd = {_vcap} kN",
+                    f"VRd,c = {_f(_p.get('VRd_c'), 1)} kN;  "
+                    f"VRd,max = {_f(_p.get('VRd_max'), 1)} kN;  "
+                    f"VRd,s = {_f(_p.get('VRd_s'), 1)} kN",
+                    f"b × d = {_f(_p.get('b'), 0)} × {_f(_p.get('h0'), 0)} mm;  "
+                    f"Asw/s bố trí = {_f(_p.get('Asw_s'), 3)} mm²/mm;  "
+                    f"yêu cầu = {_f(_p.get('Asw_s_req'), 3)} mm²/mm",
+                ]
+                _ref = "EN 1992-1-1 §6.2"
+            if sh.get("V_cap") is None:
+                return _card("Cắt trong MP" if in_plane
+                             else "Cắt ngoài MP",
+                             _ref, ["CHƯA KIỂM"], "CHƯA KIỂM")
+            return _card("Cắt trong MP" if in_plane
+                         else "Cắt ngoài MP",
+                         _ref, _lines,
+                         f"D/C = {_dc} → {_verd}")
+
+        _sections.append({
+            "num": 5, "title": "KIỂM TRA CẮT",
+            "ref": _std_name,
+            "cards": [
+                _sh_card(full.get("shear_in"), True),
+                _sh_card(full.get("shear_out"), False),
+            ]})
+        # ---- Mục 6: cấu tạo + phần chưa kiểm ----
+        _det = full.get("detailing") or {}
+        _det_items = _det.get("items") or []
+        if _det.get("ok") is None:
+            _det_lines = ["Cấu tạo / ρmin: CHƯA KIỂM — "
+                          + (_det.get("note") or "lát sau") + "."]
+        else:
+            _det_lines = []
+            for _it in _det_items:
+                _ok = _it.get("ok")
+                _verdict = ("ĐẠT" if _ok is True else
+                            "KHÔNG ĐẠT" if _ok is False else "CHƯA KIỂM")
+                _det_lines.append(
+                    f"{_it.get('title')} ({_it.get('clause')}): "
+                    f"{_verdict} — {_it.get('note') or ''}")
+        _bnd_ref = ("ACI 318-19 §18.10.6" if _is_aci
+                    else "EN 1998-1 §5.4.3.4")
+        _sections.append({
+            "num": 6, "title": "CẤU TẠO & PHẦN CHƯA KIỂM",
+            "ref": _std_name,
+            "cards": [
+                _card("Cấu tạo / ρmin",
+                      "ACI §11.6–§11.7 / §18.10.2" if _is_aci
+                      else "EN 1992-1-1 §9.6",
+                      _det_lines,
+                      "ĐẠT" if _det.get("ok") else
+                      ("KHÔNG ĐẠT" if _det.get("ok") is False
+                       else "CHƯA KIỂM")),
+                _card("Vùng biên", _bnd_ref,
+                      ["Vùng biên: CHƯA KIỂM — lát A2b."],
+                      "CHƯA KIỂM"),
+                _card("Trượt mạch ngừng", "A5",
+                      ["Trượt tại mạch ngừng thi công: CHƯA KIỂM — lát A5."],
+                      "CHƯA KIỂM"),
+                _card("Ghi chú phạm vi kết luận",
+                      "Không có kết luận chung",
+                      ["Không có kết luận chung: mỗi phần kết luận "
+                       "riêng tại mục của nó — mục 3 (độ mảnh & bậc 2), "
+                       "mục 4 (N–M), mục 5 (cắt trong và ngoài MP; "
+                       "C/U ngoài MP CHƯA KIỂM theo quyết Q1).",
+                       ("Cắt trong mặt phẳng ĐÃ kể phóng đại kháng chấn "
+                        "trong lần tính này."
+                        if (full.get("shear_in") or {}).get("seismic_applied")
+                        else "Cắt trong mặt phẳng CHƯA kể phóng đại cắt "
+                        "kháng chấn trong lần tính này (combo không phải "
+                        "động đất / cờ DCM đang tắt).")],
+                      "Không có kết luận chung — xem kết luận từng mục"),
+            ]})
+        return _sections
     # Độ lệch tâm tĩnh học (hiển thị từ N/M đã lưu; engine dùng
     # đúng công thức này trong stability.eccentricities).
     if N > 0:
@@ -1119,8 +1360,13 @@ def wall_detail_header(full):
     _axis_y = bool(full.get("wall_axis_in") == "y")
     _sym_in = "M2" if _axis_y else "M3"
     _sym_out = "M3" if _axis_y else "M2"
+    _std = str(full.get("std", "tcvn") or "tcvn")
+    _title = {"tcvn": "THUYẾT MINH KIỂM TRA VÁCH — TCVN 5574:2018",
+              "aci": "THUYẾT MINH KIỂM TRA VÁCH — ACI 318-19",
+              "ec2": "THUYẾT MINH KIỂM TRA VÁCH — EC2 EN 1992-1-1"}.get(
+                  _std, "THUYẾT MINH KIỂM TRA VÁCH — TCVN 5574:2018")
     return {
-        "title": "THUYẾT MINH KIỂM TRA VÁCH — TCVN 5574:2018",
+        "title": _title,
         "loads": (f"N = {_f(float(full['N']), 1)} kN, "
                   f"{_sym_in} (trong MP) = {_f(float(full['M_in']), 1)} kN·m, "
                   f"{_sym_out} (ngoài MP) = {_f(float(full['M_out']), 1)} kN·m, "

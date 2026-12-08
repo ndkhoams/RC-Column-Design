@@ -87,9 +87,14 @@ def wall_chart_notes(full):
     mb = math.hypot(bx, by)
     okt = "ĐẠT" if ok else "KHÔNG ĐẠT"
     okc = "#059669" if ok else "#DC2626"
+    _std_name = {"tcvn": "TCVN 5574:2018",
+                 "aci": "ACI 318-19",
+                 "ec2": "EC2 EN 1992-1-1"}.get(
+                     str(full.get("std", "tcvn") or "tcvn"),
+                     "TCVN 5574:2018")
     return [
         (f"● Đường bao kiểm tra: N-Mα (α = {alpha:.1f}°) — "
-         f"TCVN 5574:2018   D/C = {dc:.3f} → {okt}", okc),
+         f"{_std_name}   D/C = {dc:.3f} → {okt}", okc),
         (f"● A (điểm tải):  N = {float(full['N']):+.1f} kN,  "
          f"Mα = {malpha:.1f} kN×m  "
          f"(M2 = {m_out:.1f}, M3 = {m_in:.1f})", "#2563EB"),

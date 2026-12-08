@@ -11,8 +11,10 @@ self._tcvn_wall_full và hiển thị ở tab Kết quả/Chi tiết từ đúng
 này cho từng dòng (rc_column/wall_batch.run_wall_batch) — kết quả
 mỗi dòng lưu ở self._wall_batch_rows, chọn 1 dòng nạp vào
 self._tcvn_wall_full để tab Kết quả/Chi tiết đọc như đường tay.
-ACI/EC2 vách (lát 2) vẫn báo rõ chưa hỗ trợ — tuyệt đối không chạy
-engine cột cho dữ liệu vách.
+ACI/EC2 vách (lát A2, 2026-12-08): engine riêng
+wall_aci_full/wall_ec2_full (rc_column/wall_engine_aci.py,
+wall_engine_ec2.py), GUI _check_wall_aci/_check_wall_ec2 —
+không chạy engine cột cho dữ liệu vách.
 PDF vách TCVN (tóm tắt 1 trang + chi tiết cards) đã hỗ trợ từ
 rc_column/wall_pdf_summary.py / wall_pdf_report.py qua
 gui/pdf_mixin.py. Thiết kế: THIET_KE_TICH_HOP_VACH_GD1.md §2, §6, §8.
@@ -41,11 +43,16 @@ try:
 except Exception:
     HAS_MPL = False
 
+from rc_column.aci_materials import ACIConcrete, ACISteel
+from rc_column.ec2_materials import (EC2_CONCRETE_GRADES, EC2Concrete,
+                                     EC2Steel)
 from rc_column.lang import T
 from rc_column.materials import (CONCRETE_GRADES, STEEL_GRADES,
                                  ConcreteMaterial, SteelMaterial)
 from rc_column.stability import BOUNDARY_NAMES
 from rc_column.wall_engine import wall_tcvn_full
+from rc_column.wall_engine_aci import wall_aci_full
+from rc_column.wall_engine_ec2 import wall_ec2_full
 from rc_column.wall_shear import qb_formula_sub
 from rc_column.wall_input import (WALL_DEFAULTS, normalize_wall_dict,
                                   wall_from_dict)
@@ -739,21 +746,22 @@ def draw_wall_section_ax(ax, sec, meta=None, na_info=None,
 def build_wall_shear_rows(full):
     """Dựng các hàng bảng cắt vách từ dict kết quả đã tính 1 lần.
 
-    full: dict wall_tcvn_full. Mỗi hàng là (nhãn, trong MP, ngoài
-    MP) dạng chuỗi đã format sẵn để _build_wall_shear_table chỉ việc
-    vẽ. Hàng (98) KHÔNG có hàng riêng (quy ước cột: engine vẫn kiểm
+    full: dict wall_*_full (TCVN/ACI/EC2). Mỗi hàng là (nhãn, trong
+    MP, ngoài MP) dạng chuỗi đã format sẵn để _build_wall_shear_table
+    chỉ việc vẽ. Nhãn + hàng theo từng chuẩn (TCVN §8.1.3 / ACI
+    §11.5.4+§18.10.4+§22.5 / EC2 §6.2); hậu tố DCM ở ô giá trị trong
+    MP khi DCM bật (kể cả V = 0): TCVN "1200.0 kN (1.5 Ved, TCVN
+    9386-1:2025 §5.4.2.4(7))", ACI special "(Ve, ACI 318-19
+    §18.10.3.1)", EC2 "(1.5 VEd, EN 1998-1 §5.4.2.4(7))"; ngoài MP
+    vẫn "(không phóng đại)". Ghi chú KHÔNG hiển thị V_raw (quyết
+    user 2026-10-24); V_raw vẫn giữ nguyên trong dict kết quả.
+    Hàng (98) KHÔNG có hàng riêng (quy ước cột: engine vẫn kiểm
     (98), qsw dưới đây đã là giá trị sau khi loại nhóm vi phạm;
-    khi có nhóm bị loại thì ghi chú ngay ở hàng qsw).
-    Quyết user 2026-10-25 08:06: hàng cắt GUI khớp PDF — nhãn về
-    đúng nhãn PDF "Lực cắt tính toán, V2 / V3", thông tin DCM chuyển
-    sang HẬU TỐ ở ô giá trị trong MP khi DCM bật (kể cả V = 0):
-    "1200.0 kN (1.5 Ved, TCVN 9386-1:2025 §5.4.2.4(7))", trơn khi
-    DCM tắt; ngoài MP vẫn "(không phóng đại)". Ghi chú KHÔNG hiển
-    thị V_raw (quyết user 2026-10-24); V_raw vẫn giữ nguyên trong
-    dict kết quả.
+    khi có nhóm bị loại thì ghi chú ngay ở hàng qsw) — chỉ TCVN.
     Builder này chỉ dùng cho bảng GUI tab Kết quả + tests (PDF
     tóm tắt/chi tiết có builder riêng, không dùng chung)."""
     full = full or {}
+    _std = str(full.get("std", "tcvn") or "tcvn")
 
     def _dc_txt(sh):
         dc = sh.get("dc")
@@ -765,30 +773,36 @@ def build_wall_shear_rows(full):
             return "—"
         return f"{v:.3f}" if math.isfinite(v) else "∞"
 
-    def _col(sh, in_plane):
+    def _v_txt(sh, in_plane, dcm_suffix):
+        v_d = sh.get("V_d")
+        if in_plane:
+            if sh.get("seismic_applied"):
+                return f"{float(v_d):.1f} kN {dcm_suffix}"
+            return f"{float(v_d):.1f} kN"
+        return f"{float(v_d):.1f} kN (không phóng đại)"
+
+    def _sw_txt(parts):
+        sw = parts.get("sw_txt", "—")
+        grade = parts.get("steel_grade") or ""
+        return f"{sw} ({grade})" if grade else sw
+
+    def _concl(sh):
+        ok = sh.get("ok")
+        return (("✓ ĐẠT" if ok else "✗ KHÔNG ĐẠT")
+                + f" (D/C {_dc_txt(sh)})")
+
+    def _col_tcvn(sh, in_plane):
         """Một cột (trong hoặc ngoài MP) dạng dict nhãn -> chuỗi."""
         parts = (sh or {}).get("parts") or {}
         pending = (sh or {}).get("V_cap") is None
         if pending:
             return None
-        v_d = sh.get("V_d")
-        if in_plane:
-            # Hậu tố DCM ở Ô GIÁ TRỊ (như PDF tóm tắt vách sau
-            # 08:06); nhãn hàng trơn "Lực cắt tính toán, V2 / V3"
-            # nên không còn trùng lặp thông tin DCM ở nhãn.
-            v_txt = (f"{float(v_d):.1f} kN (1.5 Ved, "
-                     f"TCVN 9386-1:2025 §5.4.2.4(7))"
-                     if sh.get("seismic_applied")
-                     else f"{float(v_d):.1f} kN")
-        else:
-            v_txt = f"{float(v_d):.1f} kN (không phóng đại)"
+        v_txt = _v_txt(sh, in_plane,
+                       "(1.5 Ved, TCVN 9386-1:2025 §5.4.2.4(7))")
         # Thép bố trí + Asw/qsw/req/prov: cùng công thức 2 phương
         # (ngoài MP mặc định 2 nhánh × φ(dia_h) @ s_h cùng cấp thép
         # với trong MP — quyết user 2026-10-25; không có thép thì
         # parts cho sw_txt "không có thép ngang", Asw/qsw = 0).
-        sw = parts.get("sw_txt", "—")
-        grade = parts.get("steel_grade") or ""
-        sw_txt = f"{sw} ({grade})" if grade else sw
         asw_txt = f"{float(parts.get('Asw', 0.0)):.0f} mm²"
         qsw = float(parts.get("qsw", 0.0) or 0.0)
         qsw_txt = f"{qsw:.1f} N/mm"
@@ -808,11 +822,8 @@ def build_wall_shear_rows(full):
             c96_txt = "✓ Đạt"
         else:
             c96_txt = "✗ Không đạt → Qb theo CT (97)"
-        ok = sh.get("ok")
-        concl = (("✓ ĐẠT" if ok else "✗ KHÔNG ĐẠT")
-                 + f" (D/C {_dc_txt(sh)})")
         return {
-            "Thép bố trí": sw_txt,
+            "Thép bố trí": _sw_txt(parts),
             "Lực cắt tính toán, V2 / V3": v_txt,
             "Kích thước tiết diện, bw × d":
                 f"{float(parts.get('b', 0.0)):.0f} × "
@@ -832,24 +843,113 @@ def build_wall_shear_rows(full):
                 f"{float(parts.get('C_opt', 0.0)):.0f} mm",
             "Asw/s yêu cầu (tối thiểu theo (96))": req_txt,
             "Asw/s bố trí": prov_txt,
-            "Kết luận": concl,
+            "Kết luận": _concl(sh),
         }
 
-    labels = ["Thép bố trí",
-              "Lực cắt tính toán, V2 / V3",
-              "Kích thước tiết diện, bw × d",
-              "Asw",
-              "qsw = Rsw × Asw/s",
-              "Hệ số φn (§8.1.3.3.2)",
-              "Điều kiện (96): qsw ≥ 0.25×Rbt×b",
-              "Độ bền trên dải nén xiên, [Q]1",
-              "Qb",
-              "Qsw",
-              "Độ bền trên vết nứt xiên, [Q] = Qb + Qsw",
-              "Chiều dài hình chiếu vết nứt xiên, C",
-              "Asw/s yêu cầu (tối thiểu theo (96))",
-              "Asw/s bố trí",
-              "Kết luận"]
+    def _col_aci(sh, in_plane):
+        parts = (sh or {}).get("parts") or {}
+        if (sh or {}).get("V_cap") is None:
+            return None
+        v_txt = _v_txt(sh, in_plane, "(Ve, ACI 318-19 §18.10.3.1)")
+        if in_plane:
+            coef_txt = f"{float(parts.get('alpha_c', 0.0)):.3f}"
+            rho_txt = f"{float(parts.get('rho_t', 0.0)):.5f}"
+            vn_txt = f"{float(parts.get('Vn', 0.0)):.1f} kN"
+            cap_txt = (f"{float(parts.get('Vn_cap', 0.0)):.1f} kN "
+                       f"(§11.5.4.2/§18.10.4.4)")
+        else:
+            coef_txt = f"{float(parts.get('lambda_s', 0.0)):.3f}"
+            rho_txt = f"{float(parts.get('rho_w', 0.0)):.5f}"
+            vn_txt = (f"{float(parts.get('Vc', 0.0)) + float(parts.get('Vs', 0.0)):.1f} kN "
+                      f"(Vc {float(parts.get('Vc', 0.0)):.1f} + "
+                      f"Vs {float(parts.get('Vs', 0.0)):.1f})")
+            cap_txt = "— (Vs đã chặn trong §22.5.5.1)"
+        return {
+            "Thép bố trí": _sw_txt(parts),
+            "Lực cắt tính toán, V2 / V3": v_txt,
+            "Kích thước tiết diện, bw × d":
+                f"{float(parts.get('b', 0.0)):.0f} × "
+                f"{float(parts.get('h0', 0.0)):.0f} mm",
+            "Asw": f"{float(parts.get('Asw', 0.0)):.0f} mm²",
+            "Hệ số αc (§11.5.4.3) / λs (§22.5.5.1)": coef_txt,
+            "Hàm lượng thép ngang ρt / ρw": rho_txt,
+            "Vn danh nghĩa": vn_txt,
+            "Giới hạn Vn": cap_txt,
+            "Khả năng chịu cắt φVn":
+                f"{float(parts.get('phi_Vn', 0.0)):.1f} kN (φ = 0,75)",
+            "Kết luận": _concl(sh),
+        }
+
+    def _col_ec2(sh, in_plane):
+        parts = (sh or {}).get("parts") or {}
+        if (sh or {}).get("V_cap") is None:
+            return None
+        v_txt = _v_txt(sh, in_plane,
+                       "(1.5 VEd, EN 1998-1 §5.4.2.4(7))")
+        return {
+            "Thép bố trí": _sw_txt(parts),
+            "Lực cắt tính toán, V2 / V3": v_txt,
+            "Kích thước tiết diện, bw × d":
+                f"{float(parts.get('b', 0.0)):.0f} × "
+                f"{float(parts.get('h0', 0.0)):.0f} mm",
+            "Asw": f"{float(parts.get('Asw', 0.0)):.0f} mm²",
+            "Asw/s bố trí":
+                f"{float(parts.get('Asw_s', 0.0)):.3f} mm²/mm",
+            "Asw/s yêu cầu":
+                f"{float(parts.get('Asw_s_req', 0.0)):.3f} mm²/mm",
+            "VRd,c (§6.2.2)":
+                f"{float(parts.get('VRd_c', 0.0)):.1f} kN",
+            "VRd,max (§6.2.3)":
+                f"{float(parts.get('VRd_max', 0.0)):.1f} kN",
+            "VRd,s (§6.2.3)":
+                f"{float(parts.get('VRd_s', 0.0)):.1f} kN",
+            "Khả năng chịu cắt VRd":
+                f"{float(parts.get('VRd', 0.0)):.1f} kN",
+            "Kết luận": _concl(sh),
+        }
+
+    if _std == "aci":
+        labels = ["Thép bố trí",
+                  "Lực cắt tính toán, V2 / V3",
+                  "Kích thước tiết diện, bw × d",
+                  "Asw",
+                  "Hệ số αc (§11.5.4.3) / λs (§22.5.5.1)",
+                  "Hàm lượng thép ngang ρt / ρw",
+                  "Vn danh nghĩa",
+                  "Giới hạn Vn",
+                  "Khả năng chịu cắt φVn",
+                  "Kết luận"]
+        _col = _col_aci
+    elif _std == "ec2":
+        labels = ["Thép bố trí",
+                  "Lực cắt tính toán, V2 / V3",
+                  "Kích thước tiết diện, bw × d",
+                  "Asw",
+                  "Asw/s bố trí",
+                  "Asw/s yêu cầu",
+                  "VRd,c (§6.2.2)",
+                  "VRd,max (§6.2.3)",
+                  "VRd,s (§6.2.3)",
+                  "Khả năng chịu cắt VRd",
+                  "Kết luận"]
+        _col = _col_ec2
+    else:
+        labels = ["Thép bố trí",
+                  "Lực cắt tính toán, V2 / V3",
+                  "Kích thước tiết diện, bw × d",
+                  "Asw",
+                  "qsw = Rsw × Asw/s",
+                  "Hệ số φn (§8.1.3.3.2)",
+                  "Điều kiện (96): qsw ≥ 0.25×Rbt×b",
+                  "Độ bền trên dải nén xiên, [Q]1",
+                  "Qb",
+                  "Qsw",
+                  "Độ bền trên vết nứt xiên, [Q] = Qb + Qsw",
+                  "Chiều dài hình chiếu vết nứt xiên, C",
+                  "Asw/s yêu cầu (tối thiểu theo (96))",
+                  "Asw/s bố trí",
+                  "Kết luận"]
+        _col = _col_tcvn
     col_in = _col(full.get("shear_in") or {}, True)
     col_out = _col(full.get("shear_out") or {}, False)
     rows = []
@@ -859,7 +959,6 @@ def build_wall_shear_rows(full):
         rows.append((lab, in_txt, out_txt))
     return rows
 
-
 def wall_qb_formula_note(full):
     """Ghi chú diễn giải công thức Qb dưới bảng cắt (tab Kết quả).
 
@@ -867,7 +966,10 @@ def wall_qb_formula_note(full):
     5574:2018 §8.1.3 qua stirrup.check_shear) + thay số thật cho
     cả 2 phương. Chỉ đọc dict kết quả đã lưu, không tính lại.
     Trả về "" khi thiếu dữ liệu (cắt pending) để caller bỏ qua.
+    ACI/EC2 không có Qb TCVN -> luôn "".
     """
+    if str((full or {}).get("std", "tcvn") or "tcvn") != "tcvn":
+        return ""
     try:
         p_in = (full.get("shear_in") or {}).get("parts") or {}
         p_out = (full.get("shear_out") or {}).get("parts") or {}
@@ -1701,7 +1803,7 @@ class WallMixin:
             from rc_column.wall_section import single_dxf_outline
             dxf = read_dxf_section(path)
             poly = single_dxf_outline(dxf.outlines)
-            conc, steel, _mdl = self._wall_tcvn_materials()
+            conc, steel, _mdl = self._wall_current_materials()
             sec = build_polygon_section(dxf, conc, steel,
                                         fiber_step=10.0)
         except Exception as ex:
@@ -2233,11 +2335,19 @@ class WallMixin:
 
         TCVN + nhập tay -> _check_wall_tcvn; TCVN + ETABS (batch
         pier) -> _check_wall_etabs_batch (lát 5, mở 2026-10-27);
-        ACI/EC2 vách -> lát 2, vẫn chặn cho cả 6 loại. PDF cho loại
-        mới vẫn chặn ở _export_pdf (không thuộc lát này).
+        ACI/EC2 vách -> _check_wall_aci / _check_wall_ec2 (lát A2,
+        2026-12-08) + batch qua cùng _check_wall_etabs_batch (rẽ
+        calc theo chuẩn bên trong). PDF cho loại mới vẫn chặn ở
+        _export_pdf (không thuộc lát này).
         """
-        if self.is_ec2() or self.is_aci():
-            self._wall_notice("Kiểm tra vách theo tiêu chuẩn này", "lát 2")
+        if self.is_aci() or self.is_ec2():
+            if self.var_load_mode.get() == "etabs":
+                self._check_wall_etabs_batch()
+                return
+            if self.is_aci():
+                self._check_wall_aci()
+            else:
+                self._check_wall_ec2()
             return
         if self.var_load_mode.get() == "etabs":
             self._check_wall_etabs_batch()
@@ -2317,7 +2427,97 @@ class WallMixin:
         self._show_wall_result(full)
         self._defer_detail(lambda _f=full: self._render_wall_detail(_f))
 
-    # ---------------- Batch vách TCVN từ bảng Pier (lát 5) ----------------
+    # ---------------- Vật liệu + CHECK vách ACI/EC2 (lát A2) ----------------
+    def _wall_aci_materials(self):
+        """Vật liệu ACI từ đúng các ô vật liệu cột đã có (như
+        _check_aci): f'c từ en_fc, fy từ en_fy. Không tạo ô mới."""
+        conc = ACIConcrete(self._f(self.en_fc, 30.0))
+        steel = ACISteel(self._f(self.en_fy, 420.0))
+        return conc, steel
+
+    def _wall_aci_sw_material(self):
+        """Thép ngang vách ACI: fyt từ ô en_fyt của cột."""
+        return ACISteel(self._f(self.en_fyt, 420.0))
+
+    def _wall_ec2_materials(self):
+        """Vật liệu EC2 từ đúng các ô vật liệu cột đã có (như
+        _check_ec2): fck từ cb_ec2_conc, fyk từ en_ec2_fyk."""
+        fck = EC2_CONCRETE_GRADES.get(self.cb_ec2_conc.get(), 30)
+        conc = EC2Concrete(fck)
+        steel = EC2Steel(self._f(self.en_ec2_fyk, 500.0))
+        return conc, steel
+
+    def _wall_ec2_sw_material(self):
+        """Thép ngang vách EC2: fyk_sw từ ô en_ec2_fyt của cột."""
+        return EC2Steel(self._f(self.en_ec2_fyt, 500.0))
+
+    def _wall_current_materials(self):
+        """Vật liệu theo chuẩn đang chọn — chỉ dùng cho các đường
+        dựng tiết diện thuần hình học (preview/DXF/display geom);
+        CHECK đi qua builder riêng từng chuẩn ở trên."""
+        if self.is_aci():
+            conc, steel = self._wall_aci_materials()
+            return conc, steel, "aci"
+        if self.is_ec2():
+            conc, steel = self._wall_ec2_materials()
+            return conc, steel, "ec2"
+        return self._wall_tcvn_materials()
+
+    def _aci_wall_calculate_full(self, winp, conc, steel, loads=None,
+                                 case_info=None, steel_sw=None,
+                                 seismic_shear=False):
+        """Tính 1 lần bằng engine vách ACI; tab/PDF chỉ đọc dict
+        trả về. seismic_shear: True + seismic_class='special' ->
+        cắt trong MP kiểm ở Ve (§18.10.3.1); ngược lại V_d = V_in."""
+        return wall_aci_full(winp, conc, steel, loads=loads,
+                             case_info=case_info, steel_sw=steel_sw,
+                             seismic_shear=seismic_shear)
+
+    def _ec2_wall_calculate_full(self, winp, conc, steel, loads=None,
+                                 case_info=None, steel_sw=None,
+                                 seismic_shear=False):
+        """Tính 1 lần bằng engine vách EC2; tab/PDF chỉ đọc dict
+        trả về. seismic_shear: True -> cắt trong MP kiểm ở
+        VEd = 1,5 × V_in (EN 1998-1 §5.4.2.4(7) DCM)."""
+        return wall_ec2_full(winp, conc, steel, loads=loads,
+                             case_info=case_info, steel_sw=steel_sw,
+                             seismic_shear=seismic_shear)
+
+    def _check_wall_aci(self):
+        try:
+            winp = wall_from_dict(self._collect_wall())
+            loads = self._collect_wall_loads()
+            conc, steel = self._wall_aci_materials()
+            _seis = bool(getattr(self, "w_var_seismic", None) is not None
+                         and self.w_var_seismic.get())
+            full = self._aci_wall_calculate_full(
+                winp, conc, steel, loads=loads,
+                steel_sw=self._wall_aci_sw_material(),
+                seismic_shear=_seis)
+        except Exception as ex:
+            messagebox.showerror("Lỗi", str(ex))
+            return
+        self._tcvn_wall_full = full
+        self._show_wall_result(full)
+        self._defer_detail(lambda _f=full: self._render_wall_detail(_f))
+
+    def _check_wall_ec2(self):
+        try:
+            winp = wall_from_dict(self._collect_wall())
+            loads = self._collect_wall_loads()
+            conc, steel = self._wall_ec2_materials()
+            _seis = bool(getattr(self, "w_var_seismic", None) is not None
+                         and self.w_var_seismic.get())
+            full = self._ec2_wall_calculate_full(
+                winp, conc, steel, loads=loads,
+                steel_sw=self._wall_ec2_sw_material(),
+                seismic_shear=_seis)
+        except Exception as ex:
+            messagebox.showerror("Lỗi", str(ex))
+            return
+        self._tcvn_wall_full = full
+        self._show_wall_result(full)
+        self._defer_detail(lambda _f=full: self._render_wall_detail(_f))
     def _load_wall_batch_row(self, row):
         """Nạp 1 hàng batch vào tab Kết quả/Chi tiết.
 
@@ -2338,21 +2538,24 @@ class WallMixin:
         self._defer_detail(lambda _f=full: self._render_wall_detail(_f))
 
     def _check_wall_etabs_batch(self):
-        """CHECK vách TCVN cho mọi dòng Pier đã paste (lát 5).
+        """CHECK vách cho mọi dòng Pier đã paste (lát 5 + lát A2).
 
         Parity với batch cột (on_check_etabs): chạy trên bảng đang
         hiển thị self.etabs_forces (đã gộp cặp max/min của các combo
         động đất theo seismic_selected — xem _refresh_merge_display),
         TX_* bỏ khỏi kiểm tra như batch cột. Mỗi dòng chạy đúng hàm
-        tính duy nhất _tcvn_wall_calculate_full qua
-        rc_column.wall_batch.run_wall_batch (ánh xạ Pier -> loads +
-        DCM theo từng combo ở đó); L vách lấy từ mục 4 panel như
-        đường nhập tay — Station (mã Top/Bottom) KHÔNG dùng làm L.
-        Kết quả: cột D/C chung của bảng mục 5 được điền (max 3 phần),
-        cửa sổ bảng batch riêng liệt kê D/C từng phần + khống chế,
-        và dòng khống chế chung được nạp vào tab Kết quả/Chi tiết.
-        Phương pending (C/U ngoài MP) hiện CHƯA KIỂM ở đúng ô đó,
-        không chặn batch. PDF cho loại mới vẫn chặn ở _export_pdf.
+        tính duy nhất của chuẩn đang chọn (_tcvn/_aci/_ec2_wall_
+        calculate_full) qua rc_column.wall_batch.run_wall_batch
+        (ánh xạ Pier -> loads + DCM theo từng combo ở đó); L vách
+        lấy từ mục 4 panel như đường nhập tay — Station (mã
+        Top/Bottom) KHÔNG dùng làm L. Ánh xạ trục C/U giữ nguyên
+        như TCVN (lệch batch vs nhập tay là việc A6, không sửa ở
+        lát A2). Kết quả: cột D/C chung của bảng mục 5 được điền
+        (max 3 phần), cửa sổ bảng batch riêng liệt kê D/C từng phần
+        + khống chế, và dòng khống chế chung được nạp vào tab Kết
+        quả/Chi tiết. Phương pending (C/U ngoài MP, vùng biên
+        ACI/EC2) hiện CHƯA KIỂM ở đúng ô đó, không chặn batch. PDF
+        cho loại mới vẫn chặn ở _export_pdf.
         """
         from rc_column.wall_batch import (
             run_wall_batch, wall_batch_controlling)
@@ -2374,12 +2577,33 @@ class WallMixin:
         self._batch_rows = None
         try:
             winp = wall_from_dict(self._collect_wall())
-            conc, steel, model = self._wall_tcvn_materials()
-            steel_sw = self._wall_sw_material()
+            _std = ("aci" if self.is_aci()
+                    else ("ec2" if self.is_ec2() else "tcvn"))
+            if _std == "aci":
+                conc, steel = self._wall_aci_materials()
+                steel_sw = self._wall_aci_sw_material()
+                model = "aci"
+            elif _std == "ec2":
+                conc, steel = self._wall_ec2_materials()
+                steel_sw = self._wall_ec2_sw_material()
+                model = "ec2"
+            else:
+                conc, steel, model = self._wall_tcvn_materials()
+                steel_sw = self._wall_sw_material()
             seismic = set(getattr(self, "seismic_combo_selected",
                                   set()) or set())
 
             def _calc(loads, case_info, seismic_shear):
+                if _std == "aci":
+                    return self._aci_wall_calculate_full(
+                        winp, conc, steel, loads=loads,
+                        case_info=case_info, steel_sw=steel_sw,
+                        seismic_shear=seismic_shear)
+                if _std == "ec2":
+                    return self._ec2_wall_calculate_full(
+                        winp, conc, steel, loads=loads,
+                        case_info=case_info, steel_sw=steel_sw,
+                        seismic_shear=seismic_shear)
                 return self._tcvn_wall_calculate_full(
                     winp, conc, steel, model, loads=loads,
                     case_info=case_info, steel_sw=steel_sw,
@@ -2635,7 +2859,7 @@ class WallMixin:
                 winp = wall_from_dict(self._collect_wall())
             import dataclasses
             w0 = dataclasses.replace(winp, rot_deg=0)
-            conc, steel, _mdl = self._wall_tcvn_materials()
+            conc, steel, _mdl = self._wall_current_materials()
             secW, metaW = build_wall_section(w0, conc, steel)
         except Exception:
             return sec, meta, na_info, 0
@@ -2961,7 +3185,7 @@ class WallMixin:
             text="Nhập nội lực ở mục 5 (chế độ nhập tay: N, M2 = ngoài "
                  "mặt phẳng, M3 = trong mặt phẳng, Q2, Q3) rồi bấm "
                  "KIỂM TRA KHẢ NĂNG CHỊU LỰC. Lát 1 hỗ trợ TCVN; "
-                 "ACI/EC2 vách thuộc lát 2.").pack(
+                 "ACI/EC2 vách đã hỗ trợ từ lát A2.").pack(
                      anchor="nw", padx=10, pady=10)
         f_sec = self._build_wall_section_cell(self._sum_inner, sec,
                                               meta=meta, winp=winp,
@@ -2975,7 +3199,7 @@ class WallMixin:
             return
         try:
             winp = wall_from_dict(self._collect_wall())
-            conc, steel, _model = self._wall_tcvn_materials()
+            conc, steel, _model = self._wall_current_materials()
             sec, meta = build_wall_section(winp, conc, steel)
         except Exception:
             return
@@ -3031,8 +3255,14 @@ class WallMixin:
                       takefocus=0)
         tf.grid(row=3, column=0, columnspan=2, sticky="nsew",
                 padx=4, pady=4)
-        headers = ["KIỂM TRA KHẢ NĂNG CHỊU CẮT "
-                   "(TCVN 5574:2018 §8.1.3)",
+        _std = str(full.get("std", "tcvn") or "tcvn")
+        _hdr_std = {"tcvn": "KIỂM TRA KHẢ NĂNG CHỊU CẮT "
+                            "(TCVN 5574:2018 §8.1.3)",
+                    "aci": "KIỂM TRA KHẢ NĂNG CHỊU CẮT "
+                           "(ACI 318-19 §11.5.4/§18.10.4 + §22.5)",
+                    "ec2": "KIỂM TRA KHẢ NĂNG CHỊU CẮT "
+                           "(EN 1992-1-1 §6.2)"}.get(_std)
+        headers = [_hdr_std,
                    "Trong MP (V2)", "Ngoài MP (V3)"]
         for j, h in enumerate(headers):
             tk.Label(tf, text=h, font=("", 9, "bold"), bg="#F3F4F6",
@@ -3137,12 +3367,27 @@ class WallMixin:
             # Vẽ bằng ĐÚNG hàm vẽ của cột qua adapter (không còn
             # code vẽ N–Mα riêng cho vách): A xanh lá tròn, B cam
             # thoi, legend 4 mục dưới biểu đồ — y hệt bên cột.
-            from rc_column.chart_draw import draw_nm_alpha_ax
             from rc_column.wall_chart_adapter import wall_chart_inputs
             fig2, cv2 = self._new_wall_fig(f_bl, (5.2, 3.9))
             ax2 = fig2.add_subplot(111)
             _sec2, _inp2, _res2 = wall_chart_inputs(full)
-            draw_nm_alpha_ax(ax2, _sec2, _inp2, _res2, None)
+            _std2 = str(full.get("std", "tcvn") or "tcvn")
+            if _std2 == "aci":
+                from rc_column.aci_chart_draw import (
+                    draw_aci_nm_alpha_ax)
+                draw_aci_nm_alpha_ax(ax2, _sec2, _sec2.concrete,
+                                     _sec2.steel, full, full["N"],
+                                     full["Mx_d"], full["My_d"],
+                                     tied=True)
+            elif _std2 == "ec2":
+                from rc_column.ec2_chart_draw import (
+                    draw_ec2_nm_alpha_ax)
+                draw_ec2_nm_alpha_ax(ax2, _sec2, _sec2.concrete,
+                                     _sec2.steel, full, full["N"],
+                                     full["Mx_d"], full["My_d"])
+            else:
+                from rc_column.chart_draw import draw_nm_alpha_ax
+                draw_nm_alpha_ax(ax2, _sec2, _inp2, _res2, None)
             try:
                 fig2.tight_layout()
             except Exception:
@@ -3192,12 +3437,25 @@ class WallMixin:
                  font=("", 8, "bold"), fg="#1D4ED8",
                  bg="#DBEAFE").pack(side=tk.LEFT, padx=6)
         if HAS_MPL:
-            from rc_column.chart_draw import draw_m2m3_ax
             from rc_column.wall_chart_adapter import wall_chart_inputs
             fig3, cv3 = self._new_wall_fig(f_br, (5.2, 3.9))
             ax3 = fig3.add_subplot(111)
             _sec3, _inp3, _res3 = wall_chart_inputs(full)
-            draw_m2m3_ax(ax3, _sec3, _inp3, _res3)
+            _std3 = str(full.get("std", "tcvn") or "tcvn")
+            if _std3 == "aci":
+                from rc_column.aci_chart_draw import draw_aci_m2m3_ax
+                draw_aci_m2m3_ax(ax3, _sec3, _sec3.concrete,
+                                 _sec3.steel, full, full["N"],
+                                 full["Mx_d"], full["My_d"],
+                                 tied=True)
+            elif _std3 == "ec2":
+                from rc_column.ec2_chart_draw import draw_ec2_m2m3_ax
+                draw_ec2_m2m3_ax(ax3, _sec3, _sec3.concrete,
+                                 _sec3.steel, full, full["N"],
+                                 full["Mx_d"], full["My_d"])
+            else:
+                from rc_column.chart_draw import draw_m2m3_ax
+                draw_m2m3_ax(ax3, _sec3, _inp3, _res3)
             try:
                 fig3.tight_layout()
             except Exception:
@@ -3280,7 +3538,6 @@ class WallMixin:
         except Exception:
             pass
         try:
-            from rc_column.chart_draw import draw_nm_alpha_ax
             from rc_column.wall_chart_adapter import wall_chart_inputs
             sec, inp_ns, res_ns = wall_chart_inputs(
                 full, view_angle_deg=angle)
@@ -3299,7 +3556,24 @@ class WallMixin:
                     pass
             else:
                 ax.clear()
-            draw_nm_alpha_ax(ax, sec, inp_ns, res_ns, None)
+            _std_a = str(full.get("std", "tcvn") or "tcvn")
+            if _std_a == "aci":
+                from rc_column.aci_chart_draw import (
+                    draw_aci_nm_alpha_ax)
+                draw_aci_nm_alpha_ax(ax, sec, sec.concrete, sec.steel,
+                                     full, full["N"], res_ns.Mx_star,
+                                     res_ns.My_star, tied=True,
+                                     view_angle_deg=angle)
+            elif _std_a == "ec2":
+                from rc_column.ec2_chart_draw import (
+                    draw_ec2_nm_alpha_ax)
+                draw_ec2_nm_alpha_ax(ax, sec, sec.concrete, sec.steel,
+                                     full, full["N"], res_ns.Mx_star,
+                                     res_ns.My_star,
+                                     view_angle_deg=angle)
+            else:
+                from rc_column.chart_draw import draw_nm_alpha_ax
+                draw_nm_alpha_ax(ax, sec, inp_ns, res_ns, None)
             cv.draw()
         except Exception:
             pass
@@ -3358,11 +3632,21 @@ class WallMixin:
             sec, inp_ns, res_ns = wall_chart_inputs(full)
             # Mặt 3D qua cache (fingerprint theo tiết diện + thép +
             # vật liệu + model): lần mở 3D thứ 2+ cùng tiết diện
-            # không tính lại lưới. KHÔNG đụng solver.
+            # không tính lại lưới. KHÔNG đụng solver. Lát A2: ACI/
+            # EC2 dùng capacity của chuẩn đó (cùng surface_grid).
+            _std3d = str(full.get("std", "tcvn") or "tcvn")
             _fp = surface_fp("wall", sec,
                              model=inp_ns.concrete_model)
 
             def _build_cap():
+                if _std3d == "aci":
+                    from rc_column.aci_checker import ACICapacity
+                    return ACICapacity(sec, sec.concrete, sec.steel,
+                                       tied=True, n_angles=24)
+                if _std3d == "ec2":
+                    from rc_column.ec2_checker import EC2Capacity
+                    return EC2Capacity(sec, sec.concrete, sec.steel,
+                                       n_angles=24)
                 return BiaxialCapacity(
                     sec, model=inp_ns.concrete_model, n_angles=24)
 
@@ -3502,7 +3786,11 @@ class WallMixin:
         winp = full["winp"]
         sec = full["sec"]
         sl = full["slend"]
-        ttk.Label(parent, text="BẢNG THÔNG SỐ — VÁCH (TCVN 5574:2018)",
+        _std = str(full.get("std", "tcvn") or "tcvn")
+        _title = {"tcvn": "BẢNG THÔNG SỐ — VÁCH (TCVN 5574:2018)",
+                  "aci": "BẢNG THÔNG SỐ — VÁCH (ACI 318-19)",
+                  "ec2": "BẢNG THÔNG SỐ — VÁCH (EC2 EN 1992-1-1)"}.get(_std)
+        ttk.Label(parent, text=_title,
                   font=("", 11, "bold")).pack(pady=(2, 6))
         cols = ("sym", "desc", "val")
         tree = ttk.Treeview(parent, columns=cols, show="headings",
@@ -3540,6 +3828,28 @@ class WallMixin:
         _axis_y = full.get("wall_axis_in") == "y"
         _sym_in = "M2" if _axis_y else "M3"
         _sym_out = "M3" if _axis_y else "M2"
+        # Ký hiệu hệ số dài hạn / từ biến theo chuẩn: TCVN φL,
+        # ACI βdns (§6.6.4.4.1), EC2 φef (§5.8.4).
+        _phi_sym, _phi_desc = {
+            "tcvn": ("φL", "Hệ số φL"),
+            "aci": ("βdns", "Hệ số βdns (ACI §6.6.4.4.1)"),
+            "ec2": ("φef", "Hệ số từ biến φef (EC2 §5.8.4)"),
+        }.get(_std, ("φL", "Hệ số φL"))
+        # Ký hiệu hệ số bậc 2 theo chuẩn: TCVN η, ACI δns (§6.6.4),
+        # EC2 hệ số hiệu ứng bậc 2 (§5.8.7, giữ ký hiệu η của bảng).
+        _eta_sym, _eta_symx, _eta_desc, _eta_descx = {
+            "tcvn": ("η", "ηx",
+                     "Hệ số uốn dọc ngoài mặt phẳng",
+                     "Hệ số uốn dọc trong mặt phẳng"),
+            "aci": ("δns", "δns,x",
+                    "Hệ số phóng đại mô men ngoài MP (ACI §6.6.4)",
+                    "Hệ số phóng đại mô men trong MP (ACI §6.6.4)"),
+            "ec2": ("η", "ηx",
+                    "Hệ số hiệu ứng bậc 2 ngoài MP (EC2 §5.8.7)",
+                    "Hệ số hiệu ứng bậc 2 trong MP (EC2 §5.8.7)"),
+        }.get(_std, ("η", "ηx",
+                     "Hệ số uốn dọc ngoài mặt phẳng",
+                     "Hệ số uốn dọc trong mặt phẳng"))
         # Bỏ 5 hàng Lw/tw/Ab/As/μ (user chốt 2026-10-22): Lw/tw đã có
         # nhãn kích thước trên hình mặt cắt, As/Ab/μ đã có ở hàng thẻ.
         rows = [
@@ -3563,7 +3873,7 @@ class WallMixin:
              f"{full['e0_out']:.1f} mm"),
             ("e0x", "Độ lệch tâm ban đầu trong mặt phẳng",
              f"{full.get('e0_in', 0.0):.1f} mm"),
-            ("φL", "Hệ số φL",
+            (_phi_sym, _phi_desc,
              (f"{full.get('phi_L_in', full['phi_L']):.2f} (trong MP) / "
               f"{full.get('phi_L_out', full['phi_L']):.2f} (ngoài MP)")
              if abs(float(full.get('phi_L_in', full['phi_L']))
@@ -3571,11 +3881,11 @@ class WallMixin:
              else f"{full['phi_L']:.2f}"),
             ("Ncr", "Lực tới hạn Euler ngoài mặt phẳng",
              f"{sl['Ncr_out']:,.0f} kN"),
-            ("η", "Hệ số uốn dọc ngoài mặt phẳng",
+            (_eta_sym, _eta_desc,
              f"{sl['factor_out']:.3f}"),
             ("Ncrx", "Lực tới hạn Euler trong mặt phẳng",
              f"{sl.get('Ncr_in', 0.0):,.0f} kN"),
-            ("ηx", "Hệ số uốn dọc trong mặt phẳng",
+            (_eta_symx, _eta_descx,
              f"{sl.get('factor_in', 1.0):.3f}"),
             (f"{_sym_out}*", "Mô men ngoài mặt phẳng đã phóng đại",
              f"{full['M_out_d']:.1f} kN·m"),
@@ -3596,9 +3906,15 @@ class WallMixin:
             # Giá trị chỉ còn V_Ed trơn, không hiển thị V_raw (quyết
             # user 2026-10-24: người dùng tự hiểu V2 đã được tự nhân;
             # cột mô tả bên cạnh đã ghi rõ phóng đại DCM).
-            rows.insert(4, ("V_Ed",
-                            "Lực cắt trong MP đã phóng đại kháng chấn "
-                            "(TCVN 9386-1:2025 §5.4.2.4(7) DCM)",
+            _ved_desc = {
+                "tcvn": "Lực cắt trong MP đã phóng đại kháng chấn "
+                        "(TCVN 9386-1:2025 §5.4.2.4(7) DCM)",
+                "aci": "Lực cắt trong MP đã phóng đại kháng chấn "
+                       "(Ve, ACI 318-19 §18.10.3.1 — tường đặc biệt)",
+                "ec2": "Lực cắt trong MP đã phóng đại kháng chấn "
+                       "(EN 1998-1 §5.4.2.4(7) DCM)",
+            }.get(_std)
+            rows.insert(4, ("V_Ed", _ved_desc,
                             f"{_sh['V_d']:.1f} kN"))
         # Cảnh báo η kẹp (2026-10-28): η = 10,0 do Ncr ≤ |N| là
         # giá trị kẹp tùy tiện, không phải giá trị vật lý — hiện
@@ -3611,7 +3927,7 @@ class WallMixin:
             if full.get("eta_clamped_out"):
                 _cdirs.append("ngoài MP")
             _eta_idx = next((i for i, r in enumerate(rows)
-                             if r[0] == "ηx"), None)
+                             if r[0] == _eta_symx), None)
             if _eta_idx is not None:
                 rows.insert(_eta_idx + 1,
                             ("⚠ η kẹp",
