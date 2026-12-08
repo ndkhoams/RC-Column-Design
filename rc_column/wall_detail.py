@@ -22,10 +22,11 @@ QUY TẮC (theo AGENTS.md + spec detail_format_spec.md §4/§4b/§4c):
   là 120 theo TCVN 5574:2018 §10.2.2 (user chốt 2026-10-24).
 - KHÔNG có banner/kết luận chung: mỗi phần kết luận riêng ngay
   dưới phần đó (mục 3 độ mảnh, mục 6 N–M, mục 7 diễn giải lại
-  N–M, mục 8 cắt trong/ngoài MP + trượt CHƯA KIỂM, mục 9 chỉ
-  phạm vi + phần CHƯA KIỂM). Khóa "ok_all" vẫn giữ trong dict
-  kết quả (= ok N–M) chỉ để tương thích file/code cũ — không
-  còn render thành banner và không được dùng làm kết luận tổng.
+  N–M, mục 8 cắt trong/ngoài MP + trượt CHƯA KIỂM, mục 9 vùng
+  biên TCVN từ lát A1 + phần CHƯA KIỂM còn lại (cấu tạo/trượt)).
+  Khóa "ok_all" vẫn giữ trong dict kết quả (= ok N–M) chỉ để
+  tương thích file/code cũ — không còn render thành banner và
+  không được dùng làm kết luận tổng.
 """
 
 import math
@@ -1008,19 +1009,69 @@ def build_wall_detail_sections(full):
             f"đa giác trong tiêu chuẩn — cần thẩm tra xác nhận "
             f"trước khi dùng cho thiết kế chính thức.")
     bnd = full.get("boundary") or {}
+    # Thẻ vùng biên (lát A1, 2026-12-08): khi engine đã tính (ok khác
+    # None) thì hiển thị đúng dict đã lưu; khi ok None (DCM tắt / lỗi)
+    # giữ nguyên văn bản CHƯA KIỂM cũ để test + file cũ không đổi.
+    if bnd.get("ok") is None:
+        _bnd_card = _card(
+            "Vùng biên & cấu tạo (lát 3)",
+            "CHƯA KIỂM",
+            [f"Lb bố trí: trái {float(bnd.get('Lb_prov_left', 0) or 0):.0f} mm, "
+             f"phải {float(bnd.get('Lb_prov_right', 0) or 0):.0f} mm "
+             f"(chỉ ghi nhận, chưa đối chiếu yêu cầu)",
+             "Vùng biên (tiêu chí kích hoạt, Lb yêu cầu, ρ vùng "
+             "biên, đai vùng biên): CHƯA KIỂM — lát 3.",
+             "Cấu tạo / ρmin: CHƯA KIỂM — lát 3."],
+            "CHƯA KIỂM")
+    else:
+        _tie = bnd.get("tie") or {}
+        _bnd_lines = [
+            f"νd = N/(Ac·Rb) = {_f(bnd.get('nu_d'), 3)} "
+            f"(giới hạn §5.4.3.4.1(2): νd ≤ {_f(bnd.get('nu_d_max'), 2)}) -> "
+            f"{'ĐẠT' if bnd.get('nu_ok') else 'KHÔNG ĐẠT'}; "
+            f"tiêu chí kích hoạt: {bnd.get('criterion') or '—'}",
+            f"Chiều cao vùng tới hạn hcr = {_f(bnd.get('hcr'), 0)} mm "
+            f"(§5.4.3.4.2(1): max(Lw; Hw/6), chặn (5.19b), "
+            f"{bnd.get('n_storeys') or '—'} tầng)",
+            f"Lc yêu cầu = max(0,15·Lw; 1,5·bw) = "
+            f"{_f(bnd.get('Lc_req'), 0)} mm (§5.4.3.4.2(6)); "
+            f"Lb bố trí trái/phải = "
+            f"{_f(bnd.get('Lb_prov_left'), 0)}/"
+            f"{_f(bnd.get('Lb_prov_right'), 0)} mm -> "
+            f"{'ĐẠT' if bnd.get('lc_ok') else 'KHÔNG ĐẠT'}",
+            f"ρ thép dọc vùng biên: trái "
+            f"{_f((bnd.get('rho_be_left') or 0.0) * 100.0, 2)}%, phải "
+            f"{_f((bnd.get('rho_be_right') or 0.0) * 100.0, 2)}% "
+            f"(yêu cầu ≥ {_f((bnd.get('rho_be_min') or 0.0) * 100.0, 2)}%, "
+            f"§5.4.3.4.2(8)) -> "
+            f"{'ĐẠT' if bnd.get('rho_ok') else 'KHÔNG ĐẠT'}",
+            f"Đai vùng biên: s bố trí = {_f(_tie.get('s_prov'), 0)} mm, "
+            f"s cho phép = {_f(_tie.get('s_max'), 0)} mm "
+            f"(v1 user chốt: min(bo/3; 125; 6·dbL), bo = "
+            f"{_f(_tie.get('bo'), 0)} mm, dbL nhỏ nhất = "
+            f"{_f(_tie.get('dbL_min'), 0)} mm; đường kính đai = "
+            f"{_f(_tie.get('dia'), 0)} mm ≥ "
+            f"{_f(_tie.get('dia_min'), 0)} mm) -> "
+            f"{'ĐẠT' if _tie.get('ok') else 'KHÔNG ĐẠT'}",
+            f"Bề dày bw (yêu cầu ≥ {_f(bnd.get('bw_min'), 0)} mm và ≥ "
+            f"{_f(bnd.get('bw_req_hs'), 0)} mm theo hs, §5.4.3.4.2(10)) -> "
+            f"{'ĐẠT' if bnd.get('bw_ok') else 'KHÔNG ĐẠT'}",
+            "ωwd: sàn yêu cầu 0,08 (§5.4.3.2.2(9) qua §5.4.3.4.2(9)); "
+            "ωwd bố trí và công thức đầy đủ (5.20) cần μφ/q0 — hoãn "
+            "sang v1b, không bịa số. Lc theo biến dạng ở (6) cũng "
+            "hoãn sang v1b; v1 chỉ kiểm sàn Lc.",
+            "Cấu tạo / ρmin: CHƯA KIỂM — lát sau.",
+        ]
+        _bnd_card = _card(
+            "Vùng biên TCVN (TCVN 9386-1:2025 §5.4.3.4, DCM)",
+            "ĐẠT" if bnd.get("ok") else "KHÔNG ĐẠT",
+            _bnd_lines,
+            "ĐẠT" if bnd.get("ok") else "KHÔNG ĐẠT")
     sections.append({
         "num": 9, "title": "PHẠM VI & PHẦN CHƯA KIỂM",
         "ref": "Phạm vi GĐ1",
         "cards": [
-            _card("Vùng biên & cấu tạo (lát 3)",
-                  "CHƯA KIỂM",
-                  [f"Lb bố trí: trái {float(bnd.get('Lb_prov_left', 0) or 0):.0f} mm, "
-                   f"phải {float(bnd.get('Lb_prov_right', 0) or 0):.0f} mm "
-                   f"(chỉ ghi nhận, chưa đối chiếu yêu cầu)",
-                   "Vùng biên (tiêu chí kích hoạt, Lb yêu cầu, ρ vùng "
-                   "biên, đai vùng biên): CHƯA KIỂM — lát 3.",
-                   "Cấu tạo / ρmin: CHƯA KIỂM — lát 3."],
-                  "CHƯA KIỂM"),
+            _bnd_card,
             _card("Ghi chú phạm vi kết luận",
                   "Không có kết luận chung",
                   ["Không có kết luận chung: mỗi phần kết "

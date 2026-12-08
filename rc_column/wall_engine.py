@@ -1031,6 +1031,48 @@ def wall_tcvn_full(winp, conc, steel, model: str = "3line",
     details.append("Trượt mạch ngừng chân vách: CHƯA kiểm — "
                    + PENDING_SLIDING)
 
+    # --- Vùng biên TCVN (lát A1, 2026-12-08): TCVN 9386-1:2025
+    # §5.4.3.4 DCM (xem rc_column/wall_boundary.py). Chỉ thay dict
+    # boundary; không chạm N–M/cắt. Lỗi -> ok=None (pending), không
+    # đánh sập kết quả N–M/cắt. Cờ kháng chấn = seismic_shear đã
+    # truyền vào hàm (nhập tay: cờ DCM; batch: từng combo).
+    try:
+        from .wall_boundary import check_wall_boundary_tcvn
+        _b_rot = 0
+        _b_u_min, _b_u_max = -Lw / 2.0, Lw / 2.0
+        if _is_poly:
+            _b_rot = int(getattr(winp, "rot_deg", 0) or 0) % 360
+            _b_verts = (getattr(sec, "poly_verts", None) or [[]])[0] or []
+            if _b_verts:
+                _b_uv = []
+                for (_vx, _vy) in _b_verts:
+                    _brx, _bry = _rot_vec(_vx, _vy, _b_rot)
+                    _b_uv.append(_brx if _axis_in_rot == "x" else _bry)
+                _b_u_min, _b_u_max = min(_b_uv), max(_b_uv)
+        _boundary = check_wall_boundary_tcvn(
+            winp, conc, steel, N=N, Ag=Ag, Lw=Lw, tw=tw,
+            bars=list(getattr(sec, "rebars", []) or []),
+            axis_in=_axis_in_rot, rot_deg=_b_rot,
+            u_min=_b_u_min, u_max=_b_u_max,
+            seismic=bool(seismic_shear))
+    except Exception as _b_ex:
+        _boundary = {
+            "required": None, "criterion": None, "seismic": None,
+            "nu_d": None, "nu_d_max": 0.4, "nu_ok": None,
+            "hcr": None, "hcr_raw": None, "n_storeys": None,
+            "h_total_mm": None, "h_story_mm": None,
+            "Lc_req": None, "Lb_req_left": None, "Lb_req_right": None,
+            "Lb_prov_left": float(winp.Lb_left),
+            "Lb_prov_right": float(winp.Lb_right),
+            "lc_ok": None, "rho_be_left": None, "rho_be_right": None,
+            "rho_be": None, "rho_be_min": 0.005, "rho_ok": None,
+            "As_be_left": None, "As_be_right": None,
+            "tie": {"ok": None}, "bw_ok": None, "bw_min": 200.0,
+            "bw_req_hs": None, "omega_wd_req": 0.08,
+            "omega_wd_prov": None, "ok": None,
+            "note": f"Vùng biên: lỗi khi tính: {_b_ex}",
+        }
+
     return {
         "member_type": "wall", "std": "tcvn",
         "winp": winp, "sec": sec, "meta": meta, "model": model,
@@ -1073,15 +1115,7 @@ def wall_tcvn_full(winp, conc, steel, model: str = "3line",
             "factor_in": eta_in, "Ncr_in": Ncr_in,
             "note": _slend_note,
         },
-        "boundary": {
-            "required": None, "criterion": None,
-            "Lb_req_left": None, "Lb_req_right": None,
-            "Lb_prov_left": float(winp.Lb_left),
-            "Lb_prov_right": float(winp.Lb_right),
-            "rho_be": None, "rho_be_min": None,
-            "tie": {"ok": None}, "hcr": None, "ok": None,
-            "note": PENDING_BOUNDARY,
-        },
+        "boundary": _boundary,
         "shear_in": shear_in,
         "shear_out": shear_out,
         "sliding": {"V_cap": None, "dc": None, "ok": None,
@@ -1092,8 +1126,11 @@ def wall_tcvn_full(winp, conc, steel, model: str = "3line",
                             + (["shear_in"]
                                if shear_in.get("ok") is not None else [])
                             + (["shear_out"]
-                               if shear_out.get("ok") is not None else [])),
-        "checks_pending": (["boundary"]
+                               if shear_out.get("ok") is not None else [])
+                            + (["boundary"]
+                               if _boundary.get("ok") is not None else [])),
+        "checks_pending": ((["boundary"]
+                            if _boundary.get("ok") is None else [])
                            + (["shear_in"]
                               if shear_in.get("ok") is None else [])
                            + (["shear_out"]
