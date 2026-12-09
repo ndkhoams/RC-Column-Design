@@ -31,9 +31,11 @@ from .wall_shear import (check_wall_shear_in_plane,
                            wall_shear_geometry_poly)
 
 PENDING_BOUNDARY = "Chưa kiểm ở lát 1 (vùng biên: lát 3)"
-PENDING_SLIDING = ("Chưa kiểm (trượt mạch ngừng chân vách: chưa xác minh "
-                   "được điều khoản TCVN 5574:2018 cho mạch ngừng — không "
-                   "mượn công thức ma sát cắt ACI/EC2 sang TCVN)")
+PENDING_SLIDING = ("Trượt mạch ngừng chân vách: CHƯA KIỂM vĩnh viễn — "
+                   "TCVN 5574:2018 không có điều khoản riêng cho mạch "
+                   "ngừng vách; không mượn công thức ma sát cắt ACI/EC2 "
+                   "(Q3, user chốt 2026-12-08; mở rộng cả 3 chuẩn, bỏ "
+                   "qua lát A5 2026-12-09)")
 PENDING_DETAIL = "Chưa kiểm ở lát 1 (cấu tạo/ρmin: lát 3)"
 
 # Phóng đại cắt kháng chấn DCM cho vách (phần 5/7, 2026-10-24):

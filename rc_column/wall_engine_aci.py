@@ -28,8 +28,9 @@ checks_included, checks_pending, slend, sec, meta, winp, details.
 - Vùng biên ACI (§18.10.6): lát A2b — trigger σ > 0,2f'c (§18.10.6.3),
   c danh nghĩa tại (Pu, Mn), (a)-(k) + §18.10.6.5 khi không kích
   hoạt (xem rc_column/wall_boundary_aci_ec2.py).
-- Trượt mạch ngừng: CHƯA KIỂM — sliding ok=None, pending lát A5
-  (theo ACI §22.9, không mượn công thức chéo chuẩn).
+- Trượt mạch ngừng: CHƯA KIỂM vĩnh viễn — sliding ok=None (Q3,
+  user chốt bỏ qua lát A5 2026-12-09; điều khoản ACI §22.9 đã
+  tra, không mượn công thức chéo chuẩn).
 - PDF: không đổi (giữ gate pdf_mixin.py, GĐ B).
 
 ÁNH XẠ (ghi rõ là ánh xạ của app, không phải điều khoản riêng

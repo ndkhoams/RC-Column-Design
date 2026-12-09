@@ -19,10 +19,10 @@ from .wall_m2m3 import build_wall_m2m3
 from .wall_section import build_wall_section, wall_dims
 from .wall_shear_aci_ec2 import aci_shear_wall_geometry
 
-PENDING_SLIDING_A2 = ("Trượt mạch ngừng chân vách: CHƯA KIỂM — "
-                      "làm ở lát A5 theo điều khoản của từng chuẩn "
-                      "(ACI §22.9 / EC2 §6.2.5), không mượn công thức "
-                      "chéo chuẩn.")
+PENDING_SLIDING_A2 = ("Trượt mạch ngừng chân vách: CHƯA KIỂM vĩnh viễn — "
+                      "điều khoản đã tra (ACI 318-19 §22.9 / EN 1992-1-1 "
+                      "§6.2.5) nhưng user chốt bỏ qua lát A5 (2026-12-09); "
+                      "không tính, không mượn công thức chéo chuẩn (Q3).")
 
 
 def wall_loads(winp, loads):

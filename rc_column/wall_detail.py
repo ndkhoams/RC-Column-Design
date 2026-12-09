@@ -466,7 +466,8 @@ def build_wall_detail_sections(full):
             if sh.get("V_cap") is None:
                 return _card("Cắt trong MP" if in_plane
                              else "Cắt ngoài MP",
-                             _ref, ["CHƯA KIỂM"], "CHƯA KIỂM")
+                             _ref, [sh.get("note") or "CHƯA KIỂM"],
+                             "CHƯA KIỂM")
             return _card("Cắt trong MP" if in_plane
                          else "Cắt ngoài MP",
                          _ref, _lines,
@@ -525,8 +526,10 @@ def build_wall_detail_sections(full):
                        else "CHƯA KIỂM")),
                 _card("Vùng biên", _bnd_ref,
                       _bnd_lines, _bnd_verdict),
-                _card("Trượt mạch ngừng", "A5",
-                      ["Trượt tại mạch ngừng thi công: CHƯA KIỂM — lát A5."],
+                _card("Trượt mạch ngừng", "CHƯA KIỂM",
+                      [(full.get("sliding") or {}).get("note")
+                       or "Trượt mạch ngừng chân vách: CHƯA KIỂM "
+                          "vĩnh viễn (Q3)."],
                       "CHƯA KIỂM"),
                 _card("Ghi chú phạm vi kết luận",
                       "Không có kết luận chung",
@@ -1217,15 +1220,13 @@ def build_wall_detail_sections(full):
                       "—")
         _nc_o["full"] = True
         sh_cards.append(_nc_o)
-    # Trượt mạch ngừng vẫn CHƯA KIỂM (phần riêng, không thuộc lát này).
+    # Trượt mạch ngừng CHƯA KIỂM vĩnh viễn (Q3, user chốt
+    # 2026-12-08; mở rộng cả 3 chuẩn + bỏ qua lát A5 2026-12-09):
+    # hiển thị đúng ghi chú engine (nguồn duy nhất).
     sliding_note = (full.get("sliding") or {}).get("note") or ""
-    slide_lines = [
-        "Trượt mạch ngừng chân vách: CHƯA KIỂM — chưa xác minh "
-        "được điều khoản TCVN 5574:2018 cho vách nên không mượn "
-        "công thức ma sát cắt ACI/EC2 sang TCVN.",
-    ]
-    if sliding_note:
-        slide_lines += _wrap(f"Ghi chú engine: {sliding_note}")
+    slide_lines = (
+        _wrap(sliding_note) if sliding_note else
+        ["Trượt mạch ngừng chân vách: CHƯA KIỂM vĩnh viễn (Q3)."])
     sh_cards.append(_card("Trượt mạch ngừng chân vách",
                           "CHƯA KIỂM", slide_lines, "CHƯA KIỂM"))
     sections.append({
@@ -1289,13 +1290,13 @@ def build_wall_detail_sections(full):
     # giữ nguyên văn bản CHƯA KIỂM cũ để test + file cũ không đổi.
     if bnd.get("ok") is None:
         _bnd_card = _card(
-            "Vùng biên & cấu tạo (lát 3)",
+            "Vùng biên & cấu tạo",
             "CHƯA KIỂM",
             [f"Lb bố trí: trái {float(bnd.get('Lb_prov_left', 0) or 0):.0f} mm, "
              f"phải {float(bnd.get('Lb_prov_right', 0) or 0):.0f} mm "
              f"(chỉ ghi nhận, chưa đối chiếu yêu cầu)",
-             "Vùng biên (tiêu chí kích hoạt, Lb yêu cầu, ρ vùng "
-             "biên, đai vùng biên): CHƯA KIỂM — lát 3.",
+             "Vùng biên: CHƯA KIỂM — "
+             + (bnd.get("note") or "kháng chấn DCM đang tắt."),
              *_det_lines],
             "CHƯA KIỂM")
     else:

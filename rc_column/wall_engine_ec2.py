@@ -33,8 +33,9 @@ checks_included, checks_pending, slend, sec, meta, winp, details.
   bắt buộc (trừ miễn (7)), Lc sàn, ρ ≥ 0,5%, đai (5.18),
   νd ≤ 0,4, ε_edge điểm thiết kế (máy parabola-rectangle, chỉ
   ghi nhận — xem rc_column/wall_boundary_aci_ec2.py).
-- Trượt mạch ngừng: CHƯA KIỂM — sliding ok=None, pending lát A5
-  (theo EC2 §6.2.5, không mượn công thức chéo chuẩn).
+- Trượt mạch ngừng: CHƯA KIỂM vĩnh viễn — sliding ok=None (Q3,
+  user chốt bỏ qua lát A5 2026-12-09; điều khoản EC2 §6.2.5 đã
+  tra, không mượn công thức chéo chuẩn).
 - PDF: không đổi (giữ gate pdf_mixin.py, GĐ B).
 
 ÁNH XẠ (ghi rõ là ánh xạ của app, không phải điều khoản riêng

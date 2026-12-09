@@ -959,6 +959,177 @@ def build_wall_shear_rows(full):
         rows.append((lab, in_txt, out_txt))
     return rows
 
+
+def _wall_summary_num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _wall_boundary_ref(std):
+    return {"tcvn": "TCVN 9386-1:2025 §5.4.3.4 (DCM)",
+            "aci": "ACI 318-19 §18.10.6",
+            "ec2": "EN 1998-1 §5.4.3.4.2"}.get(std, "")
+
+
+def _wall_sliding_ref(std):
+    return {"tcvn": "TCVN 5574:2018 — không có điều khoản riêng",
+            "aci": "ACI 318-19 §22.9 (đã tra — bỏ qua)",
+            "ec2": "EN 1992-1-1 §6.2.5 (đã tra — bỏ qua)"}.get(std, "")
+
+
+def _wall_boundary_detail_lines(std, bnd):
+    """Dòng số chính khi vùng biên ĐƯỢC yêu cầu (required=True).
+
+    Chỉ đọc dict boundary đã tính ở GĐ A, không tính lại."""
+    _lines = []
+    _tie = bnd.get("tie") or {}
+    _lbs = [_wall_summary_num(bnd.get("Lb_prov_left")),
+            _wall_summary_num(bnd.get("Lb_prov_right"))]
+    _lbs = [x for x in _lbs if x is not None]
+    _lb_min = min(_lbs) if _lbs else None
+    _lc = _wall_summary_num(bnd.get("Lc_req"))
+    _rho = _wall_summary_num(bnd.get("rho_be"))
+    _rho_min = _wall_summary_num(bnd.get("rho_be_min"))
+    _s_prov = _wall_summary_num(_tie.get("s_prov"))
+    _s_max = _wall_summary_num(_tie.get("s_max"))
+    if std == "tcvn":
+        _nu = _wall_summary_num(bnd.get("nu_d"))
+        if _nu is not None:
+            _lines.append(
+                f"νd = {_nu:.3f} > 0,15 → yêu cầu vùng biên; "
+                f"νd ≤ 0,4: {'ĐẠT' if bnd.get('nu_ok') else 'KHÔNG ĐẠT'}.")
+        if None not in (_lc, _lb_min, _rho, _rho_min, _s_prov, _s_max):
+            _lines.append(
+                f"Lc yêu cầu {_lc:.0f} mm, Lb bố trí {_lb_min:.0f} mm; "
+                f"ρ biên {_rho * 100:.2f}% (≥ {_rho_min * 100:.2f}%); "
+                f"đai s {_s_prov:.0f}/{_s_max:.0f} mm.")
+    elif std == "aci":
+        _sig = _wall_summary_num(bnd.get("sigma"))
+        _sig02 = _wall_summary_num(bnd.get("sigma_02fc"))
+        if None not in (_sig, _sig02):
+            _lines.append(
+                f"σ_max = {_sig:.2f} MPa > 0,2f'c = {_sig02:.2f} MPa "
+                f"→ yêu cầu special boundary element.")
+        _c = _wall_summary_num(bnd.get("c_nom"))
+        _lb_req = _wall_summary_num(bnd.get("Lb_req"))
+        if None not in (_lb_req, _c, _lb_min, _s_prov, _s_max):
+            _lines.append(
+                f"Lb yêu cầu {_lb_req:.0f} mm (c danh nghĩa {_c:.0f} mm), "
+                f"Lb bố trí {_lb_min:.0f} mm; "
+                f"đai s {_s_prov:.0f}/{_s_max:.0f} mm.")
+        _reqs = (_tie.get("ash") or {}).get("reqs") or {}
+        if _reqs:
+            _r = next(iter(_reqs.values()))
+            _req = _wall_summary_num(_r.get("req"))
+            _provs = [_wall_summary_num(_r.get("prov_bc1")),
+                      _wall_summary_num(_r.get("prov_bc2"))]
+            _provs = [x for x in _provs if x is not None]
+            if _req is not None and _provs:
+                _lines.append(
+                    f"Ash/(s·bc) yêu cầu {_req:.5f}, "
+                    f"bố trí {min(_provs):.5f}.")
+    else:  # ec2
+        _eps = _wall_summary_num(bnd.get("eps_edge"))
+        if _eps is None:
+            _lines.append(
+                "D3 kích hoạt: điểm thiết kế ngoài mặt sức bền "
+                "(ε_edge > εcu2) → yêu cầu vùng biên.")
+        else:
+            _lines.append(
+                f"D3 kích hoạt: ε_edge = {_eps:.5f} > εcu2 = 0,0035 "
+                f"→ yêu cầu vùng biên.")
+        if None not in (_lc, _lb_min, _rho, _rho_min, _s_prov, _s_max):
+            _lines.append(
+                f"Lc sàn {_lc:.0f} mm, Lb bố trí {_lb_min:.0f} mm; "
+                f"ρ biên {_rho * 100:.2f}% (≥ {_rho_min * 100:.2f}%); "
+                f"đai s {_s_prov:.0f}/{_s_max:.0f} mm.")
+    return _lines
+
+
+def build_wall_summary_cards(full):
+    """Thẻ tóm tắt vùng biên / cấu tạo / trượt cho tab Kết quả (lát B1).
+
+    CHỈ đọc dict kết quả đã tính ở GĐ A — không import engine, không
+    tính lại. Mỗi thẻ là dict {title, ref, verdict, verdict_ok, lines}
+    để _build_wall_result_cards chỉ việc vẽ. Kết luận RIÊNG từng phần
+    (quyết Q2): không gộp vào D/C N–M, không thêm banner chung.
+    verdict_ok: True -> ĐẠT (xanh), False -> KHÔNG ĐẠT (đỏ),
+    None -> CHƯA KIỂM / không yêu cầu (xám)."""
+    full = full or {}
+    _std = str(full.get("std", "tcvn") or "tcvn")
+    # ---- 1. Vùng biên ----
+    _bnd = full.get("boundary") or {}
+    _b_ok = _bnd.get("ok")
+    if _b_ok is None:
+        _b_verdict = "CHƯA KIỂM"
+        _b_vok = None
+        _b_lines = [_bnd.get("note") or "Vùng biên: CHƯA KIỂM."]
+    elif _bnd.get("required") is False:
+        _b_verdict = "ĐẠT — không yêu cầu"
+        _b_vok = True
+        _b_lines = [_bnd.get("note") or "Không yêu cầu vùng biên bó."]
+        # EC2: ghi chú dict không in số ε_edge — thêm dòng D3 để
+        # số cổng kích hoạt hiện rõ trên tab Kết quả.
+        if _std == "ec2":
+            _eps = _wall_summary_num(_bnd.get("eps_edge"))
+            if _eps is not None:
+                _b_lines.append(
+                    f"ε_edge tại điểm thiết kế = {_eps:.6f} "
+                    f"≤ εcu2 = 0,0035 (D3 không kích hoạt).")
+    else:
+        _b_verdict = "ĐẠT" if _b_ok else "KHÔNG ĐẠT"
+        _b_vok = bool(_b_ok)
+        _b_lines = _wall_boundary_detail_lines(_std, _bnd)
+        if not _b_lines:
+            _b_lines = [_bnd.get("note") or "Vùng biên: xem tab Chi tiết."]
+    # ---- 2. Cấu tạo / ρmin ----
+    _det = full.get("detailing") or {}
+    _items = _det.get("items") or []
+    _mand = [it for it in _items if it.get("mandatory")]
+    _n_pass = sum(1 for it in _mand if it.get("ok") is True)
+    _fail = [it for it in _mand if it.get("ok") is False]
+    _pend_m = [it for it in _mand if it.get("ok") is None]
+    _pend_i = [it for it in _items
+               if not it.get("mandatory") and it.get("ok") is None]
+    _d_ok = _det.get("ok")
+    if _d_ok is None:
+        _d_verdict = "CHƯA KIỂM"
+        _d_vok = None
+    elif _d_ok:
+        _d_verdict = "ĐẠT"
+        _d_vok = True
+    else:
+        _d_verdict = "KHÔNG ĐẠT"
+        _d_vok = False
+    _d_lines = [f"ĐẠT {_n_pass}/{len(_mand)} hạng bắt buộc."]
+    if _fail:
+        _d_lines.append("KHÔNG ĐẠT: " + "; ".join(
+            it.get("title") or it.get("key") or "?" for it in _fail) + ".")
+    if _pend_m:
+        _d_lines.append("CHƯA KIỂM (bắt buộc): " + "; ".join(
+            it.get("title") or it.get("key") or "?" for it in _pend_m) + ".")
+    if _pend_i:
+        _d_lines.append("CHƯA KIỂM (thông tin): " + "; ".join(
+            it.get("title") or it.get("key") or "?" for it in _pend_i) + ".")
+    # ---- 3. Trượt mạch ngừng (CHƯA KIỂM vĩnh viễn, Q3) ----
+    _sld = full.get("sliding") or {}
+    _s_lines = [_sld.get("note") or "Trượt mạch ngừng: CHƯA KIỂM."]
+    _det_ref = {"tcvn": "TCVN 5574:2018 §10.3/§10.4",
+                "aci": "ACI 318-19 §11.6–§11.7 / §18.10.2",
+                "ec2": "EN 1992-1-1 §9.6"}.get(_std, "")
+    return [
+        {"title": "Vùng biên", "ref": _wall_boundary_ref(_std),
+         "verdict": _b_verdict, "verdict_ok": _b_vok, "lines": _b_lines},
+        {"title": "Cấu tạo / ρmin", "ref": _det_ref,
+         "verdict": _d_verdict, "verdict_ok": _d_vok, "lines": _d_lines},
+        {"title": "Trượt mạch ngừng", "ref": _wall_sliding_ref(_std),
+         "verdict": "CHƯA KIỂM vĩnh viễn", "verdict_ok": None,
+         "lines": _s_lines},
+    ]
+
+
 def wall_qb_formula_note(full):
     """Ghi chú diễn giải công thức Qb dưới bảng cắt (tab Kết quả).
 
@@ -3309,6 +3480,24 @@ class WallMixin:
                                           else ""), bg=_bg, fg=_fg,
                          anchor="center", padx=6, wraplength=280,
                          pady=4).grid(row=i, column=j, sticky="nsew")
+        # Footer C/U ngoài MP (lát B1, quyết Q1): khi 1 phương CHƯA
+        # KIỂM (V_cap None) thì hiện rõ lý do engine ghi trong dict
+        # thay vì để trống — chỉ vẽ, không tính lại.
+        _pend_notes = []
+        for _sh in (full.get("shear_in"), full.get("shear_out")):
+            _sh = _sh or {}
+            if _sh.get("V_cap") is None and _sh.get("note"):
+                _pend_notes.append(str(_sh["note"]))
+        if _pend_notes:
+            tk.Label(tf,
+                     text="Q1 — giữ CHƯA KIỂM vĩnh viễn (user chốt "
+                          "2026-12-08), không giả định mô hình: "
+                          + " ".join(_pend_notes),
+                     font=("", 9, "italic"), fg="#6B7280", bg="white",
+                     anchor="w", justify=tk.LEFT, wraplength=1200,
+                     padx=6, pady=4).grid(
+                         row=len(rows) + 1, column=0, columnspan=3,
+                         sticky="nsew")
         # Ghi chú diễn giải công thức Qb dưới bảng cắt (ghi chú đỏ
         # user 2026-10-25): 1 đoạn gọn — công thức + thay số thật
         # 2 phương, lấy từ wall_qb_formula_note (chỉ đọc dict kết
@@ -3325,6 +3514,42 @@ class WallMixin:
         # đã bỏ theo quyết user 2026-10-24; căn cứ đầy đủ vẫn ở
         # tab Chi tiết mục 8 và PDF chi tiết.)
         return tf
+
+    def _build_wall_result_cards(self, parent, full):
+        """Thẻ vùng biên / cấu tạo / trượt ở tab Kết quả (lát B1).
+
+        Đặt ở row 5 (sau bảng cắt row 3 + ghi chú Qb row 4), cùng
+        style card hiện có (nền trắng, viền #D1D5DB, tiêu đề bold).
+        Chỉ vẽ từ build_wall_summary_cards (pure) — không tính lại.
+        Kết luận riêng từng phần (Q2), không gộp vào D/C N–M."""
+        cards = build_wall_summary_cards(full)
+        wrap = tk.Frame(parent, bg="white",
+                        highlightbackground="#D1D5DB",
+                        highlightcolor="#D1D5DB", highlightthickness=1,
+                        takefocus=0)
+        wrap.grid(row=5, column=0, columnspan=2, sticky="nsew",
+                  padx=4, pady=4)
+        for card in cards:
+            hf = tk.Frame(wrap, bg="white")
+            hf.pack(fill=tk.X, padx=6, pady=(6, 0))
+            tk.Label(hf, text=card["title"], font=("", 10, "bold"),
+                     bg="white", fg="#111827").pack(side=tk.LEFT)
+            tk.Label(hf, text=f" ({card['ref']})", font=("", 9),
+                     bg="white", fg="#6B7280").pack(side=tk.LEFT)
+            vok = card["verdict_ok"]
+            vfg = ("#065F46" if vok is True else
+                   "#991B1B" if vok is False else "#6B7280")
+            tk.Label(hf, text=card["verdict"], font=("", 10, "bold"),
+                     bg="white", fg=vfg).pack(side=tk.RIGHT)
+            for ln in card["lines"]:
+                tk.Label(wrap, text=ln, font=("", 9), bg="white",
+                         fg="#111827", anchor="w", justify=tk.LEFT,
+                         wraplength=1200, padx=6,
+                         pady=1).pack(fill=tk.X, padx=6)
+            tk.Frame(wrap, bg="#E5E7EB", height=1).pack(
+                fill=tk.X, padx=6, pady=(6, 2))
+        self._wall_summary_cards_frame = wrap
+        return wrap
 
     def _show_wall_result(self, full):
         """Tab Kết quả cho vách (đọc từ dict _tcvn_wall_full, không
@@ -3512,6 +3737,7 @@ class WallMixin:
         # Qb), không phải khôi phục khối cũ.
         self._sum_inner.rowconfigure(3, weight=0)
         self._build_wall_shear_table(self._sum_inner, full)
+        self._build_wall_result_cards(self._sum_inner, full)
         self._finish_wall_sum_layout()
 
     def _on_wall_nm_angle_changed(self, event=None):
