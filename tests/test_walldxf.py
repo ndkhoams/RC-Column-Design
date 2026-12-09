@@ -422,13 +422,12 @@ def test_dxf_hole_and_outside_bar():
     w = _base(section_type="dxf", dxf_poly=poly, dxf_holes=[hole],
               dxf_bars=bars, dxf_file="hole.dxf")
     sec, meta = build_wall_section(w, _CONC, _STEEL)
-    # Fiber Ac = outline trừ lỗ (chuẩn hoá ở build); gross_area là
-    # property dùng chung với cột, chỉ tính outline (không trừ lỗ)
-    # — KHÔNG sửa sections.py ở lát này (code cột dùng chung), nên
-    # test khóa đúng 2 ngữ nghĩa đó thay vì ép gross_area = net.
+    # Fiber Ac = outline trừ lỗ (chuẩn hoá ở build); gross_area từ
+    # A6 cũng trừ lỗ (trước đây chỉ tính outline nên Ag tính thừa
+    # khi có lỗ — xem sections.py; cột không lỗ không đổi số).
     assert abs(sec.concrete_area - (875000.0 - 500.0 * 150.0)) < 1e-3
     assert abs(meta["poly_ac"] - (875000.0 - 500.0 * 150.0)) < 1e-6
-    assert abs(sec.gross_area - 875000.0) < 1e-6
+    assert abs(sec.gross_area - (875000.0 - 500.0 * 150.0)) < 1e-6
     assert len(sec.rebars) == 2  # thanh ngoài biên bị bỏ qua
     assert any("ngoài biên" in x for x in meta["warnings"])
     assert sec.poly_holes and len(sec.poly_holes[0]) == 4
@@ -629,8 +628,14 @@ def test_dxf_nonrect_controls_unchanged():
                             loads=_loads(2000.0, 800.0, 200.0, 800.0,
                                          300.0),
                             steel_sw=_SW, seismic_shear=False)
-    assert abs(f_hole["shear_out"]["V_cap"] - 98.92) < 1.0
-    assert abs(f_hole["shear_out"]["dc"] - 3.032667) < 1e-4
+    # (A6) V_cap/dc đổi 98,92 -> 100,19 (dc 3,032667 -> 2,994327):
+    # gross_area nay trừ lỗ nên ứng suất nén trung bình σm = N/A
+    # tính trên diện tích net (2,50 MPa thay vì 2,29 trên diện tích
+    # gross) -> số hạng bê tông Qb tăng; Qsw = 0 ở cả 2 bản (nhóm
+    # đai ngoài MP bị loại theo ĐK (98) như trước). N–M không đổi
+    # (fiber vốn đã trừ lỗ); hình học cắt (b, h0) không đổi.
+    assert abs(f_hole["shear_out"]["V_cap"] - 100.19) < 1.0
+    assert abs(f_hole["shear_out"]["dc"] - 2.994327) < 1e-4
     # Hình thang / bình hành: t_branch = 300 (hiệu tọa độ kề nhỏ
     # nhất), không bị nhận thành chữ nhật, b ngoài MP vẫn 300.
     for trap in ([[0, 0], [2500, 0], [2200, 350], [300, 350]],

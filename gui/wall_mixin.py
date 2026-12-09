@@ -2379,15 +2379,30 @@ class WallMixin:
         return SteelMaterial(STEEL_GRADES[_grade],
                              self._f(self.en_gs, 1.0))
 
-    def _collect_wall_loads(self) -> dict:
-        """Nội lực nhập tay (mục 5 dùng chung) ánh xạ sang hệ vách:
-        M2 (Mx) -> M_out, M3 (My) -> M_in, Q2 -> V_in, Q3 -> V_out
-        (nhất quán ánh xạ pier ở §5.4/§6 của bản thiết kế)."""
-        return {
-            "N": self._f(self.en_N), "M_in": self._f(self.en_My),
-            "M_out": self._f(self.en_Mx), "V_in": self._f(self.en_Q2),
-            "V_out": self._f(self.en_Q3), "T": 0.0,
-        }
+    def _collect_wall_loads(self, winp=None) -> dict:
+        """Nội lực nhập tay (mục 5 dùng chung) ánh xạ sang hệ vách.
+
+        Dùng chung wall_loads_from_m2m3 với đường batch Pier (A6,
+        thống nhất ánh xạ): M_in/M_out theo trục trong MP của engine
+        — trục "x" (phẳng/Barbell/T/L): M2 -> M_out, M3 -> M_in;
+        trục "y" (C/U, xoay 90/270°, DXF bbox cao): M2 -> M_in,
+        M3 -> M_out. Q2 -> V_in, Q3 -> V_out mọi loại (khung V2/V3
+        cố định của engine). Trước A6 hàm này luôn dùng ánh xạ phẳng
+        nên N–M C/U nhập tay sai (vd U-core dc 0,178 thay vì 0,262).
+        winp: WallInput đã collect (lấy section_type/rot_deg/
+        dxf_poly); None -> tự collect từ panel.
+        """
+        from rc_column.wall_batch import (
+            dxf_bbox_from_winp, wall_loads_from_m2m3)
+        if winp is None:
+            winp = wall_from_dict(self._collect_wall())
+        _st = str(getattr(winp, "section_type", "rect") or "rect")
+        _rot = int(getattr(winp, "rot_deg", 0) or 0)
+        _bbox = (dxf_bbox_from_winp(winp) if _st == "dxf" else None)
+        return wall_loads_from_m2m3(
+            self._f(self.en_N), self._f(self.en_Mx), self._f(self.en_My),
+            self._f(self.en_Q2), self._f(self.en_Q3),
+            section_type=_st, rot_deg=_rot, bbox=_bbox)
 
     # ---------------- Hàm tính vách TCVN duy nhất (lát 1) ----------------
     def _tcvn_wall_calculate_full(self, winp, conc, steel, model,
@@ -2406,7 +2421,7 @@ class WallMixin:
     def _check_wall_tcvn(self):
         try:
             winp = wall_from_dict(self._collect_wall())
-            loads = self._collect_wall_loads()
+            loads = self._collect_wall_loads(winp)
             conc, steel, model = self._wall_tcvn_materials()
             # Đường nhập tay không có tên combo: phóng đại DCM theo
             # cờ kháng chấn DCM của panel vách (w_var_seismic, mặc
@@ -2486,7 +2501,7 @@ class WallMixin:
     def _check_wall_aci(self):
         try:
             winp = wall_from_dict(self._collect_wall())
-            loads = self._collect_wall_loads()
+            loads = self._collect_wall_loads(winp)
             conc, steel = self._wall_aci_materials()
             _seis = bool(getattr(self, "w_var_seismic", None) is not None
                          and self.w_var_seismic.get())
@@ -2504,7 +2519,7 @@ class WallMixin:
     def _check_wall_ec2(self):
         try:
             winp = wall_from_dict(self._collect_wall())
-            loads = self._collect_wall_loads()
+            loads = self._collect_wall_loads(winp)
             conc, steel = self._wall_ec2_materials()
             _seis = bool(getattr(self, "w_var_seismic", None) is not None
                          and self.w_var_seismic.get())

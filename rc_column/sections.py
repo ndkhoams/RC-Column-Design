@@ -58,7 +58,15 @@ class Section:
             return self.cx * self.cy
         if self.kind == "poly" and self.poly_verts:
             from .dxf_import import polygon_area
-            return sum(abs(polygon_area(v)) for v in self.poly_verts)
+            gross = sum(abs(polygon_area(v)) for v in self.poly_verts)
+            # Lỗ rỗng (DXF BT_HOLE) phải trừ (A6, 2026-12-09): trước
+            # đây chỉ cộng outline nên Ag tính thừa khi có lỗ, trong
+            # khi fiber concrete_area vốn đã trừ lỗ và Ix/Iy qua
+            # polygon_gross_props cũng trừ lỗ — nay nhất quán cả 3.
+            # Không lỗ -> số cũ không đổi (poly_holes rỗng).
+            holes = sum(abs(polygon_area(h))
+                        for h in (self.poly_holes or []))
+            return max(0.0, gross - holes)
         return math.pi * (self.cx / 2.0) ** 2
 
     @property

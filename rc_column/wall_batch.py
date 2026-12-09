@@ -23,11 +23,17 @@ Trục trong mặt phẳng theo loại tiết diện (như engine vách):
   M_in = M2, M_out = M3 — vì engine ánh xạ M_in <-> Mx (solver) ở
   trục y, mà Mx chính là khe M2 của app (xem wall_engine._POLY_AXIS_IN
   và nhãn bảng thông số vách: trục y thì trong MP ký hiệu M2).
-  Đây là điểm batch KHÁC đường nhập tay hiện tại (nhập tay luôn dùng
-  ánh xạ phẳng cho mọi loại — xem ghi chú cuối file); không tự sửa
-  đường nhập tay ở lát này vì sẽ đổi số C/U nhập tay.
 - Cắt giữ nguyên mọi loại: V_in = V2, V_out = V3 — đúng nhãn bảng
   cắt/tham số vách (V_in luôn ghi "V2", V_out luôn ghi "V3").
+
+THỐNG NHẤT ÁNH XẠ (A6, 2026-12-09): trước đây đường nhập tay luôn
+dùng ánh xạ phẳng cho mọi loại nên N–M C/U (trục y), T/L/Barbell
+xoay 90/270° và DXF bbox cao bị tính sai mô men (vd U-core dc
+nhập tay 0,178 so với đúng 0,262; Barbell xoay 270° dc 0,847 so
+với đúng 0,228). Nay CẢ 2 đường (nhập tay + batch) cùng dùng
+`wall_loads_from_m2m3` dưới đây theo đúng trục engine — số C/U
+nhập tay ĐỔI (xem bảng trước/sau ở test_wall_a6_cleanup.py),
+số batch + số phẳng + số trục x KHÔNG đổi.
 
 ĐỘNG ĐẤT / DCM
 --------------
@@ -56,17 +62,59 @@ from .etabs_import import _max_min_suffix
 from .wall_engine import _poly_axis_in_rot, wall_tcvn_full
 
 
-def wall_axis_in_for(section_type, rot_deg=0):
+def wall_axis_in_for(section_type, rot_deg=0, bbox=None):
     """Trục trong mặt phẳng sau xoay, đúng luật engine vách.
 
     Nhánh chữ nhật của engine hardcode trục "x" (GUI ép rot 0 cho
     vách phẳng) nên rect luôn trả "x" bất kể rot_deg truyền vào;
     các loại đa giác dùng chung _poly_axis_in_rot của engine (90/270°
-    hoán đổi trục) để không trôi khỏi engine.
+    hoán đổi trục) để không trôi khỏi engine. DXF: bbox = (rộng,
+    cao) của dxf_poly (None -> fallback "x" như engine khi không
+    có sec/bbox).
     """
     if str(section_type or "rect") == "rect":
         return "x"
-    return _poly_axis_in_rot(section_type, rot_deg)
+    return _poly_axis_in_rot(section_type, rot_deg, bbox=bbox)
+
+
+def dxf_bbox_from_winp(winp):
+    """(rộng, cao) bbox của dxf_poly trong winp (None nếu không có)."""
+    try:
+        pts = [p for p in (getattr(winp, "dxf_poly", None) or [])
+               if p is not None and len(p) >= 2]
+        if not pts:
+            return None
+        xs = [float(p[0]) for p in pts]
+        ys = [float(p[1]) for p in pts]
+        return (max(xs) - min(xs), max(ys) - min(ys))
+    except Exception:
+        return None
+
+
+def wall_loads_from_m2m3(N, M2, M3, V2, V3, section_type="rect",
+                         rot_deg=0, bbox=None):
+    """Ánh xạ DUY NHẤT (N, M2, M3, V2, V3) -> loads vách (A6).
+
+    Nhập tay và batch Pier dùng chung hàm này nên không lệch nhau
+    nữa. Trục trong MP theo đúng luật engine (_POLY_AXIS_IN +
+    _poly_axis_in_rot): trục "x" -> M_in = M3, M_out = M2;
+    trục "y" (C/U, xoay 90/270°, DXF bbox cao) -> M_in = M2,
+    M_out = M3. Cắt giữ nguyên mọi loại: V_in = V2, V_out = V3
+    (khung V2/V3 cố định của engine — V2 là khe cắt trong MP).
+    T = 0 (xoắn không có trong kiểm tra vách).
+    """
+    if wall_axis_in_for(section_type, rot_deg, bbox=bbox) == "y":
+        m_in, m_out = float(M2), float(M3)
+    else:
+        m_in, m_out = float(M3), float(M2)
+    return {
+        "N": float(N),
+        "M_in": m_in,
+        "M_out": m_out,
+        "V_in": float(V2),
+        "V_out": float(V3),
+        "T": 0.0,
+    }
 
 
 def pier_base_case(case):
@@ -82,21 +130,14 @@ def pier_is_seismic(force, seismic_selected):
         seismic_selected or set())
 
 
-def pier_to_wall_loads(force, section_type="rect", rot_deg=0):
+def pier_to_wall_loads(force, section_type="rect", rot_deg=0, bbox=None):
     """Ánh xạ 1 dòng Pier -> loads cho wall_tcvn_full (xem docstring
-    module). T (xoắn) không có trong kiểm tra vách nên = 0."""
-    if wall_axis_in_for(section_type, rot_deg) == "y":
-        m_in, m_out = float(force.Mx), float(force.My)
-    else:
-        m_in, m_out = float(force.My), float(force.Mx)
-    return {
-        "N": float(force.N),
-        "M_in": m_in,
-        "M_out": m_out,
-        "V_in": float(force.Q2),
-        "V_out": float(force.Q3),
-        "T": 0.0,
-    }
+    module). T (xoắn) không có trong kiểm tra vách nên = 0.
+    Dùng chung wall_loads_from_m2m3 với đường nhập tay (A6)."""
+    return wall_loads_from_m2m3(
+        float(force.N), float(force.Mx), float(force.My),
+        float(force.Q2), float(force.Q3),
+        section_type=section_type, rot_deg=rot_deg, bbox=bbox)
 
 
 def dc_txt(dc):
@@ -211,13 +252,18 @@ def run_wall_batch(winp, conc, steel, model, forces,
                 seismic_shear=seismic_shear)
     section_type = str(getattr(winp, "section_type", "rect") or "rect")
     rot_deg = int(getattr(winp, "rot_deg", 0) or 0)
+    # DXF: trục trong MP lấy theo bbox dài nhất (như engine dùng
+    # sec.cx/sec.cy) — truyền bbox của dxf_poly vào mapping (A6).
+    _bbox = (dxf_bbox_from_winp(winp)
+             if section_type == "dxf" else None)
     rows = []
     for force in forces or []:
         case = (getattr(force, "case", "") or "").strip()
         if case.startswith("TX_"):
             continue
         seismic = pier_is_seismic(force, seismic_selected)
-        loads = pier_to_wall_loads(force, section_type, rot_deg)
+        loads = pier_to_wall_loads(force, section_type, rot_deg,
+                                   bbox=_bbox)
         case_info = {
             "combo": case,
             "story": getattr(force, "story", ""),
