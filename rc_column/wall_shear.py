@@ -68,8 +68,7 @@ _PENDING_OUT_CU = (
     "định nghĩa được 1 hình chữ nhật (b, h0) duy nhất theo §8.1.3 "
     "một cách bảo thủ cho cả [Q]1 và [Q]2 (lấy b = t thì bỏ cánh "
     "thứ 2, lấy b = 2t thì thành mô hình cộng 2 tiết diện — cần "
-    "duyệt riêng, không ép số ở lát này). PDF cho loại này đang "
-    "làm ở lát sau.")
+    "duyệt riêng, không ép số ở lát này).")
 
 
 def wall_shear_geometry(winp, Lw: float = None, tw: float = None):

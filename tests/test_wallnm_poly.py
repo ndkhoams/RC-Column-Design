@@ -14,7 +14,7 @@ Khung tính (ghi ở wall_engine.py, nhánh đa giác):
   §8.1.2.2.4 với c = bề rộng bbox đã xoay theo phương uốn (giả định
   tương đương, phía bảo thủ — chuẩn chỉ viết c cho chữ nhật).
 - Cắt cho loại mới đã xong ở lát cắt (C/U ngoài MP vẫn pending —
-  xem test_wallshear_poly); PDF cho loại mới vẫn chặn (lát sau).
+  xem test_wallshear_poly); PDF cho loại mới làm xong ở lát B2.
 
 Kiểm chứng:
 (a) vách phẳng + VACH không đổi (0.44520 / 0.463114 / ca ảnh
@@ -24,7 +24,7 @@ Kiểm chứng:
     (B nằm trên bao: moment_capacity(BN, α) ≈ |B|, hướng B ≈ α).
 (c) xoay 90° + xoay tải theo -> D/C không đổi.
 (d) JSON round-trip + detail/shear-rows/draw không crash, cắt
-    đã tính (lát cắt) — PDF vẫn chặn ở lát sau.
+    đã tính (lát cắt) — PDF cho loại mới làm xong ở lát B2.
 Thép/Ac đã khóa ở lát thép (48/45/44/82/66) không kiểm lại ở đây
 ngoài As dùng cho Ncap (đọc từ sec, không hardcode).
 """

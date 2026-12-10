@@ -500,7 +500,7 @@ def wall_tcvn_full(winp, conc, steel, model: str = "3line",
             "trọng tâm tiết diện nguyên (khung trọng tâm). "
             "Trong MP: M_in* = N·max(e1, ea)·η_in. "
             "Cắt: lát cắt đa giác (xem mục cắt dưới — mỗi phương "
-            "kết luận riêng); PDF cho loại này: lát sau.")
+            "kết luận riêng).")
         if _stype == "dxf":
             # Ghi rõ tiết diện DXF + trục trong MP đã chọn (lát
             # DXF): trục theo cạnh bbox dài nhất, không phải theo
@@ -605,7 +605,7 @@ def wall_tcvn_full(winp, conc, steel, model: str = "3line",
             f"Mα,u = {M_cap:.1f} kN·m tại N = {N:.1f} kN",
             f"D/C = {dc:.3f} (FS = {fs_val:.2f}) -> "
             f"{'ĐẠT' if r['ok'] else 'KHÔNG ĐẠT'} (chỉ N–M; cắt kết "
-            f"luận riêng ở dưới, PDF cho loại này đang làm ở lát sau)",
+            f"luận riêng ở dưới)",
         ]
         if pd_method == "none":
             details.append("Phương pháp uốn dọc: KHÔNG xét bổ sung uốn dọc "

@@ -1044,8 +1044,9 @@ def build_wall_section(winp, conc: ConcreteMaterial, steel: SteelMaterial,
     """
     # ---- Nhánh đa giác (lát N–M, 2026-10-27): 5 loại mới đã tính
     # được N–M (khung trọng tâm, xem _build_wall_section_poly);
-    # cắt vẫn pending ở engine, PDF vẫn chặn ở GUI. Lưới fiber lấy
-    # mẫu trong đa giác (diện tích fiber chuẩn hoá về đúng Ac).
+    # cắt đã xong ở lát cắt (C/U ngoài MP vẫn pending — Q1),
+    # PDF làm xong ở lát B2. Lưới fiber lấy mẫu trong đa giác
+    # (diện tích fiber chuẩn hoá về đúng Ac).
     _stype = str(getattr(winp, "section_type", "rect") or "rect")
     if _stype == "dxf":
         return _build_wall_section_dxf(winp, conc, steel, mesh_step)

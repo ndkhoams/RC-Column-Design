@@ -408,19 +408,18 @@ class BuildMixin:
         _hook = getattr(self, "_toggle_wall_seismic", None)
         if _hook is not None:
             _hook()
-        # Dropdown ngôn ngữ PDF: bật ở chế độ cột (3 tiêu chuẩn), tắt ở vách
+        # Dropdown ngôn ngữ PDF: bật ở cả chế độ cột (3 tiêu chuẩn)
+        # lẫn vách (lát B3: vách cũng xuất được PDF tiếng Anh)
         self._refresh_pdf_lang_state()
 
     def _refresh_pdf_lang_state(self):
         """Bật/tắt dropdown 'Ngôn ngữ PDF' theo chế độ đang chọn
         (được gọi ở cuối _toggle_code và 1 lần khi tạo dropdown).
-        Bật ở chế độ CỘT cả 3 tiêu chuẩn (TCVN/ACI/EC2); chế độ
-        Vách luôn tắt → PDF vách luôn tiếng Việt."""
+        Lát B3: bật ở cả CỘT (3 tiêu chuẩn) lẫn VÁCH — vách cũng
+        xuất được PDF tiếng Anh."""
         _cb = getattr(self, "_pdf_lang_cb", None)
         if _cb is not None:
-            _is_wall = getattr(self, "cb_member", None) is not None \
-                and self.cb_member.get() == "Vách"
-            _cb.config(state="readonly" if not _is_wall else "disabled")
+            _cb.config(state="readonly")
 
     # ---- 2. Tiết diện ----
     def _sec_section(self):

@@ -90,19 +90,32 @@ def build_wall_m2m3(cap, n_level, a_m2, a_m3, b_m2, b_m3,
 
 def wall_m2m3_figure(full, width_in=5.0, dpi=200) -> bytes:
     """Tạo PNG biểu đồ M2–M3 vuông cho PDF vách — bằng đúng hàm vẽ
-    của cột (`chart_draw.draw_m2m3_ax`) qua adapter, không còn
-    logic vẽ riêng cho vách. Nhận nguyên dict `full` (không còn
-    dict `m2m3`); lát cắt vẫn tại N = BN do `draw_m2m3_ax` tự lấy
-    từ `res_ns.BN`."""
+    của cột qua adapter, không còn logic vẽ riêng cho vách. Nhận
+    nguyên dict `full` (không còn dict `m2m3`); lát cắt vẫn tại
+    N = BN do hàm vẽ tự lấy từ `res_ns.BN`.
+
+    Rẽ theo chuẩn như tab Kết quả (lát B2 — trước đây luôn dùng
+    hàm vẽ TCVN `draw_m2m3_ax` nên ACI/EC2 vẽ sai đường bao)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     import io
-    from .chart_draw import draw_m2m3_ax
     from .wall_chart_adapter import wall_chart_inputs
     sec, inp_ns, res_ns = wall_chart_inputs(full)
     fig, ax = plt.subplots(figsize=(width_in, width_in))
-    draw_m2m3_ax(ax, sec, inp_ns, res_ns)
+    _std = str(full.get("std", "tcvn") or "tcvn")
+    if _std == "aci":
+        from .aci_chart_draw import draw_aci_m2m3_ax
+        draw_aci_m2m3_ax(ax, sec, sec.concrete, sec.steel, full,
+                         full["N"], full["Mx_d"], full["My_d"],
+                         tied=True)
+    elif _std == "ec2":
+        from .ec2_chart_draw import draw_ec2_m2m3_ax
+        draw_ec2_m2m3_ax(ax, sec, sec.concrete, sec.steel, full,
+                         full["N"], full["Mx_d"], full["My_d"])
+    else:
+        from .chart_draw import draw_m2m3_ax
+        draw_m2m3_ax(ax, sec, inp_ns, res_ns)
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight")
     plt.close(fig)

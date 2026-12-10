@@ -50,18 +50,9 @@ class PdfMixin:
                 messagebox.showwarning("Xuất PDF",
                                        "Chưa có kết quả để xuất.")
                 return
-            # Lát cắt (2026-10-27): PDF cho 5 loại vách mới VẪN
-            # chặn — N–M + cắt đã xong nhưng PDF cho loại này
-            # đang làm ở lát sau (không xuất PDF thiếu thuyết minh).
-            if _is_wall and _wfull is not None:
-                _st = str(getattr(_wfull.get("winp"), "section_type",
-                                  "rect") or "rect")
-                if _st != "rect":
-                    messagebox.showinfo(
-                        "Chế độ Vách",
-                        "N–M + cắt cho loại tiết diện này đã xong, "
-                        "PDF cho loại này đang làm ở lát sau.")
-                    return
+            # Lát B2 (2026-12-09): gỡ gate chặn PDF cho 5 loại vách
+            # mới — tóm tắt 1 trang + chi tiết đã làm xong cho
+            # Barbell/T/L/C/U/DXF ở cả 3 chuẩn (VN + EN).
             # Kiểm tra kết quả theo tiêu chuẩn đang chọn
             # (trước đây chỉ kiểm tra _last_sec của TCVN nên ACI/EC2 báo lỗi)
             if not _is_wall:
@@ -100,12 +91,11 @@ class PdfMixin:
             from rc_column.pdf_naming import default_pdf_filename
             _def = default_pdf_filename(
                 "vach" if _is_wall else "cot", _std, _ck, is_summary)
-            # Ngôn ngữ PDF: chế độ CỘT (3 tiêu chuẩn) đọc dropdown;
-            # chế độ Vách luôn VN. _def luôn kết thúc ".pdf"
-            # (theo quy ước pdf_naming).
+            # Ngôn ngữ PDF: đọc dropdown ở cả 2 chế độ (lát B3:
+            # vách cũng xuất được PDF tiếng Anh). _def luôn kết
+            # thúc ".pdf" (theo quy ước pdf_naming).
             _pdf_lang = "EN" if (
-                not _is_wall
-                and getattr(self, "_pdf_lang_cb", None) is not None
+                getattr(self, "_pdf_lang_cb", None) is not None
                 and self._pdf_lang_cb.get() == "English") else "VN"
             if _pdf_lang == "EN":
                 _def = _def[:-4] + "-EN.pdf"
@@ -145,13 +135,15 @@ class PdfMixin:
                         export_wall_summary_pdf
                     export_wall_summary_pdf(
                         _wfull, path, member_name=_mname,
-                        show_compression=self._pdf_show_compression())
+                        show_compression=self._pdf_show_compression(),
+                        lang=_pdf_lang)
                 else:
                     from rc_column.wall_pdf_report import \
                         export_wall_pdf_cards
                     export_wall_pdf_cards(
                         _wfull, path, member_name=_mname,
-                        show_compression=self._pdf_show_compression())
+                        show_compression=self._pdf_show_compression(),
+                        lang=_pdf_lang)
                 _show_success(path)
                 return
             # --- ACI mode: dùng PDF ACI (đặt sau khi path & _show_success đã có) ---

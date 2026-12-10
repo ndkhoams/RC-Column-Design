@@ -1,4 +1,5 @@
-"""PDF tóm tắt vách TCVN — ĐÚNG 1 trang A4.
+"""PDF tóm tắt vách — ĐÚNG 1 trang A4, 3 TIÊU CHUẨN × 2 NGÔN NGỮ
+(lát B2+B3).
 
 Bố cục bám export_summary_pdf của cột (pdf_export.py): tiêu đề,
 bảng 2 cột chính (trái = các bảng thông số, phải = 3 hình: mặt cắt
@@ -6,10 +7,15 @@ có dim + vùng nén, N–Mα, M2–M3), bảng cắt full-width ở đáy, ép 
 trang bằng thang thu layout + giãn lấp đầy (tăng dần cỡ hình /
 padding / khoảng cách cho tới khi khoảng trống cuối trang nhỏ).
 
-Mọi số đọc từ dict kết quả wall_tcvn_full đã lưu, không tính lại.
+Mọi số đọc từ dict kết quả wall_*_full đã lưu, không tính lại.
 Hình mặt cắt dùng builder vẽ vách hiện có (wall_pdf_figs, kèm
-FLOOR 6.0px cho thép — xem wall_pdf_figs); N–Mα vẽ đúng cách tab
-Kết quả; M2–M3 dùng wall_m2m3_figure.
+FLOOR 6.0px cho thép — xem wall_pdf_figs); N–Mα / M2–M3 rẽ theo
+chuẩn như tab Kết quả (wall_pdf_figs / wall_m2m3_figure).
+
+Ngôn ngữ (B3): `lang="VN"` (mặc định, không đổi một ký tự) hoặc
+`"EN"` — mọi nhãn/tiêu đề/cột bảng qua `wall_pdf_lang.T`;
+SỐ LIỆU GIỐNG HỆT VN. Tiêu đề metadata theo ngôn ngữ
+(VN 'KIỂM TRA KNCL VÁCH BTCT', EN 'RC WALL DESIGN REPORT').
 """
 
 import io
@@ -59,7 +65,7 @@ def _img_from_bytes(png_bytes, w_mm, max_h=None):
 
 
 def _impl(full, buf, member_name, show_compression, pad, img_w, spacer,
-          fill_pts=None):
+          fill_pts=None, lang="VN"):
     """Build 1 bản PDF với tham số layout cho trước. Trả về
     (số trang, khoảng trống cuối trang theo pt, hoặc None).
 
@@ -88,6 +94,16 @@ def _impl(full, buf, member_name, show_compression, pad, img_w, spacer,
     from .pdf_export import _find_font, _find_font_bold
     from .wall_pdf_figs import wall_nm_alpha_png, wall_section_png
     from .wall_m2m3 import wall_m2m3_figure
+    from .wall_pdf_lang import T as _TL, meta_title, section_type_name, \
+        STD_NAME
+
+    _std = str(full.get("std", "tcvn") or "tcvn")
+    _std_name = STD_NAME.get(_std, "TCVN 5574:2018")
+    _is_aci = _std == "aci"
+    _is_ec2 = _std == "ec2"
+
+    def _T(s):
+        return _TL(s, lang)
 
     FN, FNB = "Helvetica", "Helvetica-Bold"
     try:
@@ -181,9 +197,9 @@ def _impl(full, buf, member_name, show_compression, pad, img_w, spacer,
     # khỏi THÔNG TIN CHUNG theo ghi chú đỏ user 2026-10-25 (chỉ PDF
     # tóm tắt vách, không đụng PDF cột; ghi tiêu chuẩn vẫn còn ở
     # hàng "Tiêu chuẩn" dưới đây + tiêu đề bảng cắt).
-    left_flow.append(sec_table("THÔNG TIN CHUNG", [
-        ("Tiêu chuẩn", "TCVN 5574:2018"),
-        ("Cấu kiện", (str(member_name).upper() if member_name else "—")),
+    left_flow.append(sec_table(_T("THÔNG TIN CHUNG"), [
+        (_T("Tiêu chuẩn"), _std_name),
+        (_T("Cấu kiện"), (str(member_name).upper() if member_name else "—")),
     ]))
     # Thép đai (ghi chú user 2026-10-25, 02:53 — bổ sung vào
     # MỤC VẬT LIỆU, không vào bảng cắt): mác + Rsw lấy đúng từ
@@ -203,31 +219,73 @@ def _impl(full, buf, member_name, show_compression, pad, img_w, spacer,
     _sw_grade_txt = str(_sw_grade) if _sw_grade else "—"
     _sw_rsw_txt = f"{_fm(_sw_rsw)} MPa" \
         if _sw_rsw is not None else "—"
-    left_flow.append(sec_table("VẬT LIỆU", [
-        ("Bê tông", conc.grade.name),
-        ("Cường độ chịu nén, R<sub>b</sub>",
-         f"{_fm(conc.Rb)} MPa"),
-        ("Cường độ chịu kéo, R<sub>bt</sub>",
-         f"{_fm(conc.Rbt)} MPa"),
-        ("Mô đun đàn hồi, E<sub>b</sub>", f"{_fm(conc.Eb)} MPa"),
-        ("Cốt thép dọc", steel.grade.name),
-        ("Cường độ chịu kéo, R<sub>s</sub>",
-         f"{_fm(steel.Rs)} MPa"),
-        ("Cường độ chịu nén, R<sub>sc</sub>",
-         f"{_fm(steel.Rsc)} MPa"),
-        ("Mô đun đàn hồi, E<sub>s</sub>", f"{_fm(steel.Es)} MPa"),
-        ("Thép đai", _sw_grade_txt),
-        ("Cường độ chịu cắt, R<sub>sw</sub>", _sw_rsw_txt),
-    ]))
-    left_flow.append(sec_table("TIẾT DIỆN", [
-        ("Kích thước Lw × tw",
+    if _is_aci:
+        # ACI: f'c / Ec / fy / fyt / Es — không có Rsw (cắt dùng
+        # fyt trực tiếp trong Vn); hàng thép đai ghi fyt.
+        _fyt = shp.get("fyt") if shp.get("fyt") is not None \
+            else shop.get("fyt")
+        _mat_rows = [
+            (_T("Cường độ bê tông, f'c"), f"{_fm(conc.fc)} MPa"),
+            (_T("Mô đun đàn hồi bê tông, Ec"),
+             f"{_fm(conc.Ec)} MPa"),
+            (_T("Cường độ thép dọc, fy"), f"{_fm(steel.fy)} MPa"),
+            (_T("Cường độ thép đai, fyt"),
+             f"{_fm(_fyt)} MPa" if _fyt is not None else "—"),
+            (_T("Mô đun đàn hồi thép, Es"), f"{_fm(steel.Es)} MPa"),
+        ]
+    elif _is_ec2:
+        # EC2: fck / fcd / Ecm / fyk / fyd / fyd_sw.
+        _fyd_sw = shp.get("fyd_sw") \
+            if shp.get("fyd_sw") is not None \
+            else shop.get("fyd_sw")
+        _mat_rows = [
+            (_T("Cường độ bê tông, fck"), f"{_fm(conc.fck)} MPa"),
+            (_T("Cường độ tính toán, fcd"), f"{_fm(conc.fcd)} MPa"),
+            (_T("Mô đun đàn hồi, Ecm"), f"{_fm(conc.Ecm)} MPa"),
+            (_T("Cường độ thép dọc, fyk"), f"{_fm(steel.fyk)} MPa"),
+            (_T("Cường độ tính toán, fyd"), f"{_fm(steel.fyd)} MPa"),
+            (_T("Mô đun đàn hồi thép, Es"), f"{_fm(steel.Es)} MPa"),
+            (_T("Cường độ thép đai, fyd"),
+             f"{_fm(_fyd_sw)} MPa" if _fyd_sw is not None else "—"),
+        ]
+    else:
+        _mat_rows = [
+            (_T("Bê tông"), conc.grade.name),
+            (_T("Cường độ chịu nén, R<sub>b</sub>"),
+             f"{_fm(conc.Rb)} MPa"),
+            (_T("Cường độ chịu kéo, R<sub>bt</sub>"),
+             f"{_fm(conc.Rbt)} MPa"),
+            (_T("Mô đun đàn hồi, E<sub>b</sub>"),
+             f"{_fm(conc.Eb)} MPa"),
+            (_T("Cốt thép dọc"), steel.grade.name),
+            (_T("Cường độ chịu kéo, R<sub>s</sub>"),
+             f"{_fm(steel.Rs)} MPa"),
+            (_T("Cường độ chịu nén, R<sub>sc</sub>"),
+             f"{_fm(steel.Rsc)} MPa"),
+            (_T("Mô đun đàn hồi, E<sub>s</sub>"),
+             f"{_fm(steel.Es)} MPa"),
+            (_T("Thép đai"), _sw_grade_txt),
+            (_T("Cường độ chịu cắt, R<sub>sw</sub>"), _sw_rsw_txt),
+        ]
+    left_flow.append(sec_table(_T("VẬT LIỆU"), _mat_rows))
+    # Ag lấy từ sec.gross_area (lát A6: đã trừ lỗ DXF), KHÔNG
+    # dùng cx×cy — cx×cy là bbox, sai với đa giác/T/C/U/DXF và
+    # sai với tiết diện có lỗ. Kích thước vẫn là bbox hiệu dụng
+    # sau xoay (cx × cy) như tab Chi tiết.
+    _stype = str(getattr(winp, "section_type", "rect") or "rect")
+    _ag = float(getattr(sec, "gross_area", 0.0) or 0.0)
+    _dim_lbl = _T("Kích thước Lw × tw") if _stype == "rect" \
+        else _T("Kích thước (bbox) Lw × tw")
+    left_flow.append(sec_table(_T("TIẾT DIỆN"), [
+        (_T("Loại tiết diện"), section_type_name(_stype, lang)),
+        (_dim_lbl,
          f"{float(sec.cx):.0f} × {float(sec.cy):.0f} mm"),
-        ("Diện tích bê tông, A<sub>g</sub>",
-         f"{float(sec.cx) * float(sec.cy):,.0f} mm²"),
+        (_T("Diện tích bê tông, A<sub>g</sub>"),
+         f"{_ag:,.0f} mm²"),
         # Hàng cover chỉ còn c (ghi chú user 2026-10-25 gạch bỏ
         # "(c_dọc = ...)" ở PDF tóm tắt vách; c_dọc vẫn do engine
         # tự tính và vẫn hiện ở PDF chi tiết/tab Chi tiết).
-        ("Lớp bảo vệ cốt đai, c",
+        (_T("Lớp bảo vệ cốt đai, c"),
          f"{float(winp.cover):.0f} mm"),
     ]))
     _parts = []
@@ -235,16 +293,16 @@ def _impl(full, buf, member_name, show_compression, pad, img_w, spacer,
     _cnt = Counter(r.dia for r in sec.rebars)
     for d in sorted(_cnt, reverse=True):
         _parts.append(f"{_cnt[d]}-d{d:.0f}")
-    left_flow.append(sec_table("BỐ TRÍ CỐT THÉP DỌC", [
-        ("Số lượng thép", " + ".join(_parts)),
-        ("Diện tích thép, A<sub>s</sub>",
+    left_flow.append(sec_table(_T("BỐ TRÍ CỐT THÉP DỌC"), [
+        (_T("Số lượng thép"), " + ".join(_parts)),
+        (_T("Diện tích thép, A<sub>s</sub>"),
          f"{float(sec.steel_area):,.0f} mm²"),
-        ("Hàm lượng thép dọc, μ",
+        (_T("Hàm lượng thép dọc, μ"),
          f"{float(sec.reinforcement_ratio) * 100:.2f}%"),
     ]))
-    left_flow.append(sec_table("NỘI LỰC KIỂM TRA", [
-        ("Lực dọc tính toán, N", f"{float(full['N']):.1f} kN"),
-        ("Mô men ban đầu, M2, M3",
+    left_flow.append(sec_table(_T("NỘI LỰC KIỂM TRA"), [
+        (_T("Lực dọc tính toán, N"), f"{float(full['N']):.1f} kN"),
+        (_T("Mô men ban đầu, M2, M3"),
          f"{float(full['M_out']):.1f} / {float(full['M_in']):.1f} kN·m"),
         # Hàng "Lực cắt, V2, V3" đã xóa theo ghi chú user 2026-10-25
         # 06:52 (gạch đỏ ảnh after_vach.pdf): lực cắt đã có đầy đủ
@@ -252,51 +310,87 @@ def _impl(full, buf, member_name, show_compression, pad, img_w, spacer,
         # hàng trên là trùng lặp. Chỉ xóa ở PDF tóm tắt vách này;
         # hàng lực cắt trong bảng cắt phía dưới giữ nguyên.
     ]))
-    left_flow.append(sec_table(
-        "CHIỀU DÀI TÍNH TOÁN &amp; HIỆU ỨNG UỐN DỌC", [
-            ("Chiều cao Lx, Ly",
-             f"{float(sl.get('Lx_m', 0)):.2f} / "
-             f"{float(sl.get('Ly_m', 0)):.2f} m"),
-            ("Hệ số ψx, ψy",
-             f"{float(sl.get('psi_x', 0)):.2f} / "
-             f"{float(sl.get('psi_y', 0)):.2f}"),
-            ("Chiều dài tính toán, L0x, L0y",
-             f"{float(sl.get('l0_in', 0)) / 1000.0:.2f} / "
-             f"{float(sl.get('l0_out', 0)) / 1000.0:.2f} m"),
-            ("Độ mảnh, λx, λy (giới hạn 120 — §10.2.2)",
-             f"{float(sl.get('lambda_in', 0)):.2f} / "
-             f"{float(sl.get('lambda_out', 0)):.2f}"),
-            ("Kết luận độ mảnh (§10.2.2)",
-             ("ĐẠT — λx, λy ≤ 120"
-              if float(sl.get('lambda_in', 0)) <= 120.0
-              and float(sl.get('lambda_out', 0)) <= 120.0
-              else "KHÔNG ĐẠT — có λ > 120")),
-            ("Độ lệch tâm ban đầu, e0x, e0y",
-             f"{float(full['e0_in']):.1f} / "
-             f"{float(full['e0_out']):.1f} mm"),
-            ("Lực tới hạn Euler, Ncr,x, Ncr,y",
-             f"{float(sl.get('Ncr_in', 0)):,.0f} / "
-             f"{float(sl.get('Ncr_out', 0)):,.0f} kN"),
-            ("Hệ số uốn dọc, ηx, ηy",
+    # Độ mảnh & bậc 2 theo từng chuẩn (lát B2 — trước đây luôn
+    # ghi kiểu TCVN: giới hạn λ 120 §10.2.2 + η). Các khóa
+    # Lx/Ly/ψ/L0/λ/Ncr/factor có mặt ở cả 3 dict slend; λlim chỉ
+    # EC2 có (TCVN/ACI = None).
+    _lam_in = float(sl.get("lambda_in", 0) or 0)
+    _lam_out = float(sl.get("lambda_out", 0) or 0)
+    _sl_rows = [
+        (_T("Chiều cao Lx, Ly"),
+         f"{float(sl.get('Lx_m', 0)):.2f} / "
+         f"{float(sl.get('Ly_m', 0)):.2f} m"),
+        (_T("Hệ số ψx, ψy"),
+         f"{float(sl.get('psi_x', 0)):.2f} / "
+         f"{float(sl.get('psi_y', 0)):.2f}"),
+        (_T("Chiều dài tính toán, L0x, L0y"),
+         f"{float(sl.get('l0_in', 0)) / 1000.0:.2f} / "
+         f"{float(sl.get('l0_out', 0)) / 1000.0:.2f} m"),
+    ]
+    if _is_aci:
+        # ACI §6.6.4: không có giới hạn λ cứng — phóng đại luôn
+        # áp dụng như code cột (xem thẻ chi tiết mục 3).
+        _sl_rows += [
+            (_T("Độ mảnh, λx, λy"),
+             f"{_lam_in:.2f} / {_lam_out:.2f}"),
+            (_T("Hệ số phóng đại, δns"),
              f"{float(sl.get('factor_in', 1)):.3f} / "
              f"{float(sl.get('factor_out', 1)):.3f}"),
-        ]))
-    _ok_txt = "<b>ĐẠT</b>" if ok_nm else "<b>KHÔNG ĐẠT</b>"
+        ]
+    elif _is_ec2:
+        _ll_in = sl.get("lambda_lim_in")
+        _ll_out = sl.get("lambda_lim_out")
+        _ll_txt = (f"{float(_ll_in):.1f} / {float(_ll_out):.1f}"
+                   if _ll_in is not None and _ll_out is not None
+                   else "—")
+        _sl_rows += [
+            (_T("Độ mảnh, λx, λy"),
+             f"{_lam_in:.2f} / {_lam_out:.2f}"),
+            (_T("Giới hạn độ mảnh, λlim"), _ll_txt),
+            (_T("Hệ số bậc 2"),
+             f"{float(sl.get('factor_in', 1)):.3f} / "
+             f"{float(sl.get('factor_out', 1)):.3f}"),
+        ]
+    else:
+        _sl_rows += [
+            (_T("Độ mảnh, λx, λy (giới hạn 120 — §10.2.2)"),
+             f"{_lam_in:.2f} / {_lam_out:.2f}"),
+            (_T("Kết luận độ mảnh (§10.2.2)"),
+             (_T("ĐẠT — λx, λy ≤ 120")
+              if _lam_in <= 120.0 and _lam_out <= 120.0
+              else _T("KHÔNG ĐẠT — có λ > 120"))),
+        ]
+    _sl_rows += [
+        (_T("Độ lệch tâm ban đầu, e0x, e0y"),
+         f"{float(full['e0_in']):.1f} / "
+         f"{float(full['e0_out']):.1f} mm"),
+        (_T("Lực tới hạn Euler, Ncr,x, Ncr,y"),
+         f"{float(sl.get('Ncr_in', 0)):,.0f} / "
+         f"{float(sl.get('Ncr_out', 0)):,.0f} kN"),
+    ]
+    if not _is_aci and not _is_ec2:
+        _sl_rows.append(
+            (_T("Hệ số uốn dọc, ηx, ηy"),
+             f"{float(sl.get('factor_in', 1)):.3f} / "
+             f"{float(sl.get('factor_out', 1)):.3f}"))
+    left_flow.append(sec_table(
+        _T("CHIỀU DÀI TÍNH TOÁN & HIỆU ỨNG UỐN DỌC"), _sl_rows))
+    _ok_txt = f"<b>{_T('ĐẠT' if ok_nm else 'KHÔNG ĐẠT')}</b>"
     res_rows = [
-        ("Mô men sau uốn dọc, M2*, M3*",
+        (_T("Mô men sau uốn dọc, M2*, M3*"),
          f"{float(full['M_out_d']):.1f} / "
          f"{float(full['M_in_d']):.1f} kN·m"),
-        (f"Mô men tổng, Mα (α = {float(full['alpha_deg']):.1f}°)",
+        (_T("Mô men tổng, Mα") + f" (α = {float(full['alpha_deg']):.1f}°)",
          f"{float(full['Malpha']):.1f} kN·m"),
-        ("Lực dọc giới hạn, BN",
+        (_T("Lực dọc giới hạn, BN"),
          f"{float(full['BN']):.1f} kN"),
-        ("Mô men giới hạn tại N, Mα,u",
+        (_T("Mô men giới hạn tại N, Mα,u"),
          f"{float(full['M_capacity']):.1f} kN·m"),
-        ("Tỉ số sử dụng, D/C (FS)",
+        (_T("Tỉ số sử dụng, D/C (FS)"),
          f"{float(full['dc']):.3f} ({fs_txt})"),
-        ("Kết luận N–M", _ok_txt),
+        (_T("Kết luận N–M"), _ok_txt),
     ]
-    left_flow.append(sec_table("KẾT QUẢ KIỂM TRA KHẢ NĂNG CHỊU LỰC",
+    left_flow.append(sec_table(_T("KẾT QUẢ KIỂM TRA KHẢ NĂNG CHỊU LỰC"),
                                res_rows))
 
     # Cột phải — neo dọc theo ghi chú user 2026-10-25 06:54:
@@ -329,7 +423,7 @@ def _impl(full, buf, member_name, show_compression, pad, img_w, spacer,
     except Exception as ex:
         _sec_el = Paragraph(f"(Không vẽ được mặt cắt: {ex})", st_cell)
     _nm_title = Paragraph(
-        f"<b>Biểu đồ tương tác N–Mα</b> "
+        f"<b>{_T('Biểu đồ tương tác N–Mα')}</b> "
         f"(α = {float(full['alpha_deg']):.1f}°)", st_chart)
     try:
         _nm_el = centered_img(wall_nm_alpha_png(full), img_w)
@@ -345,7 +439,7 @@ def _impl(full, buf, member_name, show_compression, pad, img_w, spacer,
         # N_level = BN (wall_engine: _n_level = r["BN"]), khớp chip N
         # xanh ở GUI (ca user: BN = 8264.8 kN).
         _m2_title = Paragraph(
-            f"<b>Mặt cắt M2–M3</b> "
+            f"<b>{_T('Mặt cắt M2–M3')}</b> "
             f"(N = {float(full['m2m3']['N_level']):,.0f} kN)",
             st_chart)
         try:
@@ -399,7 +493,7 @@ def _impl(full, buf, member_name, show_compression, pad, img_w, spacer,
 
     story = []
     story.append(Paragraph(
-        "KIỂM TRA KHẢ NĂNG CHỊU LỰC VÁCH BÊ TÔNG CỐT THÉP", st_title))
+        _T("KIỂM TRA KHẢ NĂNG CHỊU LỰC VÁCH BÊ TÔNG CỐT THÉP"), st_title))
     # Dòng phụ "(TCVN 5574:2018 — vách chữ nhật đặc, GĐ1)" đã bỏ
     # theo ghi chú user 2026-10-25 (thừa vì đã có ghi tiêu chuẩn
     # bên dưới: hàng "Tiêu chuẩn" + tiêu đề bảng cắt); các ghi
@@ -421,10 +515,10 @@ def _impl(full, buf, member_name, show_compression, pad, img_w, spacer,
     st_lbl_note = ParagraphStyle("lblnote", parent=st_cell,
                                  fontSize=6, leading=7.5,
                                  textColor=HexColor("#555555"))
-    sw_data = [[Paragraph("<b>KIỂM TRA KHẢ NĂNG CHỊU CẮT</b>",
+    sw_data = [[Paragraph(f"<b>{_T('KIỂM TRA KHẢ NĂNG CHỊU CẮT')}</b>",
                           st_hdr_left),
-                Paragraph("<b>Trong mặt phẳng</b>", st_hdr),
-                Paragraph("<b>Ngoài mặt phẳng</b>", st_hdr)]]
+                Paragraph(f"<b>{_T('Trong mặt phẳng')}</b>", st_hdr),
+                Paragraph(f"<b>{_T('Ngoài mặt phẳng')}</b>", st_hdr)]]
     _in_ok = sh.get("V_cap") is not None
     _out_ok = sho.get("V_cap") is not None
     _dc_sh = sh.get("dc") if _in_ok else None
@@ -433,25 +527,10 @@ def _impl(full, buf, member_name, show_compression, pad, img_w, spacer,
     _dc_sho = sho.get("dc") if _out_ok else None
     _dc_sho_txt = (f"{_dc_sho:.3f}" if _dc_sho is not None
                    and math.isfinite(float(_dc_sho)) else "∞")
-    # Hàng V_Ed: ghi chú DCM dài trong ô nhãn đã xóa hẳn ở
-    # head 158fc0e theo ghi chú user 2026-10-25 07:12 ("bỏ ghi
-    # chú V_Ed ×1,5"). Thay vào đó, ghi chú user 2026-10-25
-    # 07:36–07:37 chốt hậu tố NGẮN ngay bên cạnh giá trị lực
-    # cắt trong MP: "(1.5 Ved, TCVN 9386-1:2025 §5.4.2.4(7))"
-    # (quyết 08:06: đổi ") (" thành ", " trong MỘT ngoặc duy nhất).
-    # Lưu ý trích dẫn đúng là §5.4.2.4(7) — tin đầu user gõ
-    # nhầm "5.4.2.497" đã được tin sau sửa lại, không dùng bản
-    # gõ nhầm. CHỈ là hậu tố hiển thị: phép phóng đại 1,5×
-    # trong engine không đổi, ghi chú DCM ở tab Kết quả / thẻ
-    # chi tiết / PDF chi tiết không đụng (builder riêng).
-    # Điều kiện hiển thị: CHỈ khi trong MP thực sự phóng đại
-    # DCM — cờ seismic_applied / seismic_factor = 1.5 của
-    # engine (wall_engine.py: V_Ed = 1,5 × V_in khi
-    # seismic_shear=True). Dùng cờ, không so V_d với V_raw:
-    # V_in = 0 mà cờ DCM bật thì V_d vẫn = 0 nhưng hậu tố
-    # vẫn phải có (đúng ca ảnh user khoanh đỏ); cờ tắt thì
-    # không thêm hậu tố dù giá trị có lớn.
-    _v_lbl = [Paragraph("Lực cắt tính toán, V2 / V3", st_lbl)]
+    # Hậu tố phóng đại kháng chấn bên cạnh V_d trong MP (lát B2:
+    # TCVN giữ hậu tố đã chốt 2026-10-25; ACI special ghi Ve;
+    # EC2 DCM ghi 1.5 VEd — đều lấy từ cờ của engine, không so
+    # V_d với V_raw). Ngoài MP không phóng đại (cả 3 chuẩn).
     _seis_factor = sh.get("seismic_factor")
     if _seis_factor is None:
         _seis_factor = shp.get("seismic_factor")
@@ -459,15 +538,23 @@ def _impl(full, buf, member_name, show_compression, pad, img_w, spacer,
                     or shp.get("seismic_applied")
                     or (_seis_factor is not None
                         and float(_seis_factor) == 1.5))
+    if _is_aci:
+        _sfx_in = (" (Ve, §18.10.3.1)"
+                   if shp.get("special") else "")
+    elif _is_ec2:
+        _sfx_in = (" (1.5 VEd, EN 1998-1 §5.4.2.4(7))"
+                   if _seis_in else "")
+    else:
+        _sfx_in = (" (1.5 Ved, TCVN 9386-1:2025 §5.4.2.4(7))"
+                   if _seis_in else "")
     if _in_ok:
         _v_in_val = float(sh.get('V_d', full['V_in']))
-        _v_in = (f"{_v_in_val:.1f} kN (1.5 Ved, "
-                 f"TCVN 9386-1:2025 §5.4.2.4(7))"
-                 if _seis_in else f"{_v_in_val:.1f} kN")
+        _v_in = f"{_v_in_val:.1f} kN{_sfx_in}"
     else:
-        _v_in = "— (chưa tính được)"
-    _v_out = (f"{float(full['V_out']):.1f} kN (không phóng đại)"
-              if _out_ok else "— (chưa tính được)")
+        _v_in = _T("— (chưa tính được)")
+    _v_out = (f"{float(full['V_out']):.1f} kN "
+              f"{_T('(không phóng đại)')}"
+              if _out_ok else _T("— (chưa tính được)"))
     _dash = "—"
     # Thép bố trí ở PDF TÓM TẮT VÁCH: KHÔNG kèm cấp thép trong
     # ngoặc (ghi chú user 2026-10-25 06:54 "xoá (CB400) ở bảng"):
@@ -480,64 +567,168 @@ def _impl(full, buf, member_name, show_compression, pad, img_w, spacer,
     _sw_in = _dash if not _in_ok else shp.get("sw_txt", "—")
     _sw_out = _dash if not _out_ok else shop.get("sw_txt", "—")
     # Mỗi hàng: (nhãn, trong MP, ngoài MP, in đậm 2 ô giá trị?).
-    sw_rows = [
-        ("Thép ngang bố trí", _sw_in, _sw_out, False),
-        (_v_lbl, _v_in, _v_out, False),
-        ("Kích thước tiết diện, b × h<sub>0</sub>",
-         (f"{shp.get('b', 0):.0f} × {shp.get('h0', 0):.0f} mm"
-          if _in_ok else _dash),
-         (f"{shop.get('b', 0):.0f} × {shop.get('h0', 0):.0f} mm"
-          if _out_ok else _dash),
-         False),
-        ("A<sub>sw</sub>",
-         (f"{shp.get('Asw', 0):,.0f} mm²" if _in_ok else _dash),
-         (f"{shop.get('Asw', 0):,.0f} mm²" if _out_ok else _dash),
-         False),
-        ("q<sub>sw</sub> được kể",
-         (f"{shp.get('qsw', 0):.1f} N/mm" if _in_ok else _dash),
-         (f"{shop.get('qsw', 0):.1f} N/mm" if _out_ok else _dash),
-         False),
-        ("Hệ số φ<sub>n</sub> (§8.1.3.3.2)",
-         (f"{shp.get('phi_n', 0):.3f}" if _in_ok else _dash),
-         (f"{shop.get('phi_n', 0):.3f}" if _out_ok else _dash),
-         False),
-        ("[Q]<sub>1</sub> (dải nén xiên, (88))",
-         (f"{shp.get('Qcap1', 0):,.1f} kN" if _in_ok else _dash),
-         (f"{shop.get('Qcap1', 0):,.1f} kN" if _out_ok else _dash),
-         False),
-        ("Q<sub>b</sub> (vết nứt xiên)",
-         (f"{shp.get('Qb', 0):,.1f} kN" if _in_ok else _dash),
-         (f"{shop.get('Qb', 0):,.1f} kN" if _out_ok else _dash),
-         False),
-        ("Q<sub>sw</sub> (vết nứt xiên)",
-         (f"{shp.get('Qsw', 0):,.1f} kN" if _in_ok else _dash),
-         (f"{shop.get('Qsw', 0):,.1f} kN" if _out_ok else _dash),
-         False),
-        ("[Q]<sub>2</sub> (vết nứt xiên)",
-         (f"{shp.get('Qcap2', 0):,.1f} kN" if _in_ok else _dash),
-         (f"{shop.get('Qcap2', 0):,.1f} kN" if _out_ok else _dash),
-         False),
-        ("Khả năng chịu cắt, V<sub>cap</sub>",
-         (f"{float(sh['V_cap']):,.1f} kN" if _in_ok
-          else "— (chưa tính được)"),
-         (f"{float(sho['V_cap']):,.1f} kN" if _out_ok
-          else "— (chưa tính được)"),
-         False),
-        ("Tỉ số sử dụng, D/C",
-         (f"{_dc_sh_txt} — "
-          f"{'ĐẠT' if sh.get('ok') else 'KHÔNG ĐẠT'}"
-          if _in_ok else _dash),
-         (f"{_dc_sho_txt} — "
-          f"{'ĐẠT' if sho.get('ok') else 'KHÔNG ĐẠT'}"
-          if _out_ok else _dash),
-         True),
-    ]
+    _dc_row = lambda _dctxt, _ok, _has: (
+        f"{_dctxt} — {_T('ĐẠT' if _ok else 'KHÔNG ĐẠT')}"
+        if _has else _dash)
+    if _is_aci:
+        # ACI §11.5.4/§18.10.4 trong MP (Vn = Vn,c + Vn,s, cap
+        # 0,66, φVn), §11.5.5→§22.5 ngoài MP (Vc + Vs, φVn).
+        # Hàng Vn danh nghĩa / giới hạn chỉ có trong MP.
+        sw_rows = [
+            (_T("Thép ngang bố trí"), _sw_in, _sw_out, False),
+            (_T("Lực cắt tính toán, V_d"), _v_in, _v_out, False),
+            (_T("Kích thước tiết diện, b × d"),
+             (f"{shp.get('b', 0):.0f} × {shp.get('h0', 0):.0f} mm"
+              if _in_ok else _dash),
+             (f"{shop.get('b', 0):.0f} × {shop.get('h0', 0):.0f} mm"
+              if _out_ok else _dash),
+             False),
+            ("A<sub>sw</sub>",
+             (f"{shp.get('Asw', 0):,.0f} mm²" if _in_ok else _dash),
+             (f"{shop.get('Asw', 0):,.0f} mm²" if _out_ok else _dash),
+             False),
+            (_T("Khả năng chịu cắt của bê tông"),
+             (f"{shp.get('Vn_conc', 0):,.1f} kN" if _in_ok else _dash),
+             (f"{shop.get('Vc', 0):,.1f} kN" if _out_ok else _dash),
+             False),
+            (_T("Khả năng chịu cắt của thép"),
+             (f"{shp.get('Vn_steel', 0):,.1f} kN" if _in_ok else _dash),
+             (f"{shop.get('Vs', 0):,.1f} kN" if _out_ok else _dash),
+             False),
+            (_T("Khả năng chịu cắt danh nghĩa, Vn"),
+             (f"{shp.get('Vn', 0):,.1f} kN" if _in_ok else _dash),
+             _dash, False),
+            (_T("Giới hạn Vn, Vn,max"),
+             (f"{shp.get('Vn_cap', 0):,.1f} kN" if _in_ok else _dash),
+             _dash, False),
+            (_T("Khả năng chịu cắt, φVn"),
+             (f"{float(sh['V_cap']):,.1f} kN" if _in_ok
+              else _T("— (chưa tính được)")),
+             (f"{float(sho['V_cap']):,.1f} kN" if _out_ok
+              else _T("— (chưa tính được)")),
+             False),
+            (_T("Tỉ số sử dụng, D/C"),
+             _dc_row(_dc_sh_txt, sh.get("ok"), _in_ok),
+             _dc_row(_dc_sho_txt, sho.get("ok"), _out_ok), True),
+        ]
+    elif _is_ec2:
+        # EC2 §6.2: VRd,c / VRd,s / VRd,max / VRd — cùng hàng
+        # cả 2 phương (chỉ khác hình học b × d).
+        sw_rows = [
+            (_T("Thép ngang bố trí"), _sw_in, _sw_out, False),
+            (_T("Lực cắt tính toán, V_Ed"), _v_in, _v_out, False),
+            (_T("Kích thước tiết diện, b × d"),
+             (f"{shp.get('b', 0):.0f} × {shp.get('h0', 0):.0f} mm"
+              if _in_ok else _dash),
+             (f"{shop.get('b', 0):.0f} × {shop.get('h0', 0):.0f} mm"
+              if _out_ok else _dash),
+             False),
+            ("A<sub>sw</sub>",
+             (f"{shp.get('Asw', 0):,.0f} mm²" if _in_ok else _dash),
+             (f"{shop.get('Asw', 0):,.0f} mm²" if _out_ok else _dash),
+             False),
+            (_T("Khả năng chịu cắt của bê tông, V_Rd,c"),
+             (f"{shp.get('VRd_c', 0):,.1f} kN" if _in_ok else _dash),
+             (f"{shop.get('VRd_c', 0):,.1f} kN" if _out_ok else _dash),
+             False),
+            (_T("Khả năng chịu cắt của thép, V_Rd,s"),
+             (f"{shp.get('VRd_s', 0):,.1f} kN" if _in_ok else _dash),
+             (f"{shop.get('VRd_s', 0):,.1f} kN" if _out_ok else _dash),
+             False),
+            (_T("Giới hạn nén xiên, V_Rd,max"),
+             (f"{shp.get('VRd_max', 0):,.1f} kN" if _in_ok else _dash),
+             (f"{shop.get('VRd_max', 0):,.1f} kN" if _out_ok else _dash),
+             False),
+            (_T("Khả năng chịu cắt, V_Rd"),
+             (f"{float(sh['V_cap']):,.1f} kN" if _in_ok
+              else _T("— (chưa tính được)")),
+             (f"{float(sho['V_cap']):,.1f} kN" if _out_ok
+              else _T("— (chưa tính được)")),
+             False),
+            (_T("Tỉ số sử dụng, D/C"),
+             _dc_row(_dc_sh_txt, sh.get("ok"), _in_ok),
+             _dc_row(_dc_sho_txt, sho.get("ok"), _out_ok), True),
+        ]
+    else:
+        sw_rows = [
+            (_T("Thép ngang bố trí"), _sw_in, _sw_out, False),
+            ([Paragraph(_T("Lực cắt tính toán, V2 / V3"), st_lbl)],
+             _v_in, _v_out, False),
+            (_T("Kích thước tiết diện, b × h<sub>0</sub>"),
+             (f"{shp.get('b', 0):.0f} × {shp.get('h0', 0):.0f} mm"
+              if _in_ok else _dash),
+             (f"{shop.get('b', 0):.0f} × {shop.get('h0', 0):.0f} mm"
+              if _out_ok else _dash),
+             False),
+            ("A<sub>sw</sub>",
+             (f"{shp.get('Asw', 0):,.0f} mm²" if _in_ok else _dash),
+             (f"{shop.get('Asw', 0):,.0f} mm²" if _out_ok else _dash),
+             False),
+            (_T("q<sub>sw</sub> được kể"),
+             (f"{shp.get('qsw', 0):.1f} N/mm" if _in_ok else _dash),
+             (f"{shop.get('qsw', 0):.1f} N/mm" if _out_ok else _dash),
+             False),
+            (_T("Hệ số φ<sub>n</sub> (§8.1.3.3.2)"),
+             (f"{shp.get('phi_n', 0):.3f}" if _in_ok else _dash),
+             (f"{shop.get('phi_n', 0):.3f}" if _out_ok else _dash),
+             False),
+            (_T("[Q]<sub>1</sub> (dải nén xiên, (88))"),
+             (f"{shp.get('Qcap1', 0):,.1f} kN" if _in_ok else _dash),
+             (f"{shop.get('Qcap1', 0):,.1f} kN" if _out_ok else _dash),
+             False),
+            (_T("Q<sub>b</sub> (vết nứt xiên)"),
+             (f"{shp.get('Qb', 0):,.1f} kN" if _in_ok else _dash),
+             (f"{shop.get('Qb', 0):,.1f} kN" if _out_ok else _dash),
+             False),
+            (_T("Q<sub>sw</sub> (vết nứt xiên)"),
+             (f"{shp.get('Qsw', 0):,.1f} kN" if _in_ok else _dash),
+             (f"{shop.get('Qsw', 0):,.1f} kN" if _out_ok else _dash),
+             False),
+            (_T("[Q]<sub>2</sub> (vết nứt xiên)"),
+             (f"{shp.get('Qcap2', 0):,.1f} kN" if _in_ok else _dash),
+             (f"{shop.get('Qcap2', 0):,.1f} kN" if _out_ok else _dash),
+             False),
+            (_T("Khả năng chịu cắt, V<sub>cap</sub>"),
+             (f"{float(sh['V_cap']):,.1f} kN" if _in_ok
+              else _T("— (chưa tính được)")),
+             (f"{float(sho['V_cap']):,.1f} kN" if _out_ok
+              else _T("— (chưa tính được)")),
+             False),
+            (_T("Tỉ số sử dụng, D/C"),
+             _dc_row(_dc_sh_txt, sh.get("ok"), _in_ok),
+             _dc_row(_dc_sho_txt, sho.get("ok"), _out_ok), True),
+        ]
     for _lab, _bi, _bo, _bold in sw_rows:
         _cell_lab = _lab if isinstance(_lab, list) \
             else Paragraph(_lab, st_lbl)
         _sty = st_cell_bc if _bold else st_cell_c
         sw_data.append([_cell_lab, Paragraph(_bi, _sty),
                         Paragraph(_bo, _sty)])
+    # Hàng Q1 (lát B2): phương nào chưa tính được (V_cap = None,
+    # vd cắt ngoài MP lõi C/U) thì ghi rõ lý do từ note của
+    # engine thay vì để "—" trơ trọi — cùng câu footer Q1 của
+    # tab Kết quả (B1). Ghi chú thân (lý do chi tiết) giữ tiếng
+    # Việt cả 2 ngôn ngữ (văn bản engine), chỉ tiền tố Q1 dịch.
+    _pend_notes = []
+    for _sh in (sh, sho):
+        _sh = _sh or {}
+        if _sh.get("V_cap") is None and _sh.get("note"):
+            _pend_notes.append(str(_sh["note"]))
+    if _pend_notes:
+        if lang == "EN":
+            _q1_prefix = ("Q1 — kept NOT CHECKED permanently "
+                          "(user decision 2026-12-08), no assumed "
+                          "model: ")
+        else:
+            _q1_prefix = ("Q1 — giữ CHƯA KIỂM vĩnh viễn "
+                          "(user chốt 2026-12-08), không giả định "
+                          "mô hình: ")
+        sw_data.append([Paragraph(
+            _q1_prefix + " ".join(_pend_notes), st_lbl_note),
+            "", ""])
+        _q1_row = len(sw_data) - 1
+    else:
+        _q1_row = None
     # Độ rộng cột bảng cắt: nới cột Trong MP 56 → 68 mm để
     # hậu tố dài "(1.5 Ved, TCVN 9386-1:2025 §5.4.2.4(7))"
     # nằm gọn 1 dòng ở cỡ 7pt (đo DejaVu: "1200.0 kN …" =
@@ -561,6 +752,11 @@ def _impl(full, buf, member_name, show_compression, pad, img_w, spacer,
         if i % 2 == 0:
             sw_style.append(("BACKGROUND", (0, i), (-1, i),
                              HexColor("#F2F2F2")))
+    # Hàng Q1 (nếu có): tràn 3 cột để ghi chú dài đọc được.
+    if _q1_row is not None:
+        sw_style.append(("SPAN", (0, _q1_row), (-1, _q1_row)))
+        sw_style.append(("VALIGN", (0, _q1_row), (-1, _q1_row),
+                         "TOP"))
     # BUG đã sửa (ghi chú user 2026-10-25: bảng cắt mất căn lề +
     # không có dải màu): sw_style đã định nghĩa sẵn nhưng CHƯA
     # BAO GIỜ được áp dụng (thiếu setStyle) nên ReportLab dùng
@@ -586,7 +782,7 @@ def _impl(full, buf, member_name, show_compression, pad, img_w, spacer,
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm,
                             rightMargin=15 * mm, topMargin=10 * mm,
                             bottomMargin=10 * mm,
-                            title="KIỂM TRA KNCL CỘT BTCT")
+                            title=meta_title(lang))
     doc.build(story)
     pages = getattr(doc, "page", 1)
     gap = None
@@ -605,7 +801,7 @@ def _impl(full, buf, member_name, show_compression, pad, img_w, spacer,
 
 
 def _try_impl(full, member_name, show_compression, params,
-              fill_pts=None):
+              fill_pts=None, lang="VN"):
     """Build thử 1 tham số layout. ReportLab raise LayoutError khi
     bảng chính cao hơn cả khung trang (không tách được) — đó cũng
     chỉ là "tham số này không cho 1 trang", không phải lỗi chết:
@@ -613,15 +809,19 @@ def _try_impl(full, member_name, show_compression, params,
     buf = io.BytesIO()
     try:
         pages, gap = _impl(full, buf, member_name, show_compression,
-                           *params, fill_pts=fill_pts)
+                           *params, fill_pts=fill_pts, lang=lang)
         return pages, gap, buf.getvalue(), None
     except Exception as ex:
         return 999, None, None, ex
 
 
 def export_wall_summary_pdf(full, filepath: str, member_name: str = None,
-                            show_compression: bool = True):
-    """Xuất PDF tóm tắt vách — LUÔN đúng 1 trang A4 (ép + giãn)."""
+                            show_compression: bool = True,
+                            lang: str = "VN"):
+    """Xuất PDF tóm tắt vách — LUÔN đúng 1 trang A4 (ép + giãn).
+
+    lang: "VN" (mặc định) hoặc "EN" — nhãn/tiêu đề/cột bảng dịch
+    sang EN, số liệu giống hệt VN (lát B3)."""
     # Thang thu layout: thử từ vừa tới chặt, lấy bản đầu tiên 1 trang.
     ladder = [(2.0, 66.0, 2.0), (1.2, 62.0, 1.5),
               (0.8, 58.0, 1.0), (0.6, 54.0, 1.0),
@@ -647,7 +847,7 @@ def export_wall_summary_pdf(full, filepath: str, member_name: str = None,
     last_err = None
     for params in ladder:
         pages, gap, data, err = _try_impl(
-            full, member_name, show_compression, params)
+            full, member_name, show_compression, params, lang=lang)
         if err is not None:
             last_err = err
             continue
@@ -678,7 +878,7 @@ def export_wall_summary_pdf(full, filepath: str, member_name: str = None,
         nparams = (min(3.0, pad + 0.05), min(82.0, img_w + 1.0),
                    min(8.0, spacer + 0.5))
         pages, ngap, data, err = _try_impl(
-            full, member_name, show_compression, nparams)
+            full, member_name, show_compression, nparams, lang=lang)
         if err is not None or pages != 1:
             break
         if ngap is not None and gap is not None and ngap >= gap:
@@ -693,7 +893,7 @@ def export_wall_summary_pdf(full, filepath: str, member_name: str = None,
     _fill_pts = max(gap - 2.0, 0.0) if gap is not None else None
     _fpages, _fgap, _fdata, _ferr = _try_impl(
         full, member_name, show_compression, (pad, img_w, spacer),
-        fill_pts=_fill_pts)
+        fill_pts=_fill_pts, lang=lang)
     if _ferr is None and _fpages == 1:
         best = _fdata
     if hasattr(filepath, "write"):

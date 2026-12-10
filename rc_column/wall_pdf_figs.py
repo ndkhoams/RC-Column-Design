@@ -78,7 +78,12 @@ def _apply_bar_floor(fig, ax, floor_px=6.0):
 
 
 def _fallback_section_png(sec, meta, na_info, rot_deg, width_in, dpi):
-    """Vẽ mặt cắt tối giản khi không import được builder của GUI."""
+    """Vẽ mặt cắt tối giản khi không import được builder của GUI.
+
+    Đa giác (kind="poly"): vẽ đúng outline từ poly_verts (đã tịnh
+    tiến về centroid) thay vì hình chữ nhật bbox — lát B2, vì PDF
+    cho loại đa giác/DXF cũng dùng fallback này khi chạy headless.
+    """
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -90,19 +95,32 @@ def _fallback_section_png(sec, meta, na_info, rot_deg, width_in, dpi):
     # (datalim in warning "Ignoring fixed y limits..." mỗi lần
     # savefig với bbox_inches="tight" làm lệch tỉ lệ hộp).
     ax.set_aspect("equal", adjustable="box")
-    ax.add_patch(MplPolygon(
-        [(-cx / 2, -cy / 2), (cx / 2, -cy / 2),
-         (cx / 2, cy / 2), (-cx / 2, cy / 2)],
-        closed=True, fill=True, facecolor="#F4F7FB",
-        edgecolor="black", lw=2.0, zorder=2))
+    _poly = list(getattr(sec, "poly_verts", None) or [])
+    if getattr(sec, "kind", "rect") == "poly" and _poly:
+        _outline = [tuple(map(float, v)) for v in _poly[0]]
+        ax.add_patch(MplPolygon(
+            _outline, closed=True, fill=True, facecolor="#F4F7FB",
+            edgecolor="black", lw=2.0, zorder=2))
+        # Lỗ (nếu có): vẽ nền trắng chồng lên để thấy lỗ.
+        for _hole in _poly[1:]:
+            ax.add_patch(MplPolygon(
+                [tuple(map(float, v)) for v in _hole], closed=True,
+                fill=True, facecolor="white", edgecolor="black",
+                lw=1.0, zorder=3))
+        _box = _outline
+    else:
+        _box = [(-cx / 2, -cy / 2), (cx / 2, -cy / 2),
+                (cx / 2, cy / 2), (-cx / 2, cy / 2)]
+        ax.add_patch(MplPolygon(
+            _box, closed=True, fill=True, facecolor="#F4F7FB",
+            edgecolor="black", lw=2.0, zorder=2))
     if na_info is not None and na_info.get("found") \
             and na_info.get("yp_na") is not None:
         st, ct, yp = na_info["st"], na_info["ct"], na_info["yp_na"]
 
         def _naval(x, y):
             return -x * st + y * ct - yp
-        rect = [(-cx / 2, -cy / 2), (cx / 2, -cy / 2),
-                (cx / 2, cy / 2), (-cx / 2, cy / 2)]
+        rect = _box
         pts = []
         for i in range(len(rect)):
             cur, prv = rect[i], rect[i - 1]
@@ -170,15 +188,31 @@ def wall_section_png(full, width_in=5.5, dpi=200,
 def wall_nm_alpha_png(full, width_in=5.0, dpi=200):
     """PNG biểu đồ N–Mα — bằng đúng hàm vẽ của cột qua adapter
     (cùng hình với tab Kết quả sau thống nhất). Giữ nguyên tên
-    và signature để caller không đổi."""
+    và signature để caller không đổi.
+
+    Rẽ theo chuẩn như tab Kết quả (lát B2 — trước đây luôn dùng
+    hàm vẽ TCVN `draw_nm_alpha_ax` nên ACI/EC2 rơi vào Exception
+    'ACIConcrete/EC2Concrete has no attribute Rb' và PDF chi tiết
+    in '(Không vẽ được biểu đồ N–Mα)')."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    from .chart_draw import draw_nm_alpha_ax
     from .wall_chart_adapter import wall_chart_inputs
     sec, inp_ns, res_ns = wall_chart_inputs(full)
     fig, ax = plt.subplots(figsize=(width_in, width_in * 0.78))
-    draw_nm_alpha_ax(ax, sec, inp_ns, res_ns, None)
+    _std = str(full.get("std", "tcvn") or "tcvn")
+    if _std == "aci":
+        from .aci_chart_draw import draw_aci_nm_alpha_ax
+        draw_aci_nm_alpha_ax(ax, sec, sec.concrete, sec.steel, full,
+                             full["N"], full["Mx_d"], full["My_d"],
+                             tied=True)
+    elif _std == "ec2":
+        from .ec2_chart_draw import draw_ec2_nm_alpha_ax
+        draw_ec2_nm_alpha_ax(ax, sec, sec.concrete, sec.steel, full,
+                             full["N"], full["Mx_d"], full["My_d"])
+    else:
+        from .chart_draw import draw_nm_alpha_ax
+        draw_nm_alpha_ax(ax, sec, inp_ns, res_ns, None)
     try:
         fig.tight_layout()
     except Exception:

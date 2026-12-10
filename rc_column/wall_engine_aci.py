@@ -347,7 +347,7 @@ def wall_aci_full(winp, conc, steel, model: str = "aci",
         f"Mα,u = {M_cap:.1f} kN·m tại N = {N:.1f} kN",
         f"D/C = {dc:.3f} (FS = {fs_val:.2f}) -> "
         f"{'ĐẠT' if r['ok'] else 'KHÔNG ĐẠT'} (chỉ N–M; cắt kết "
-        f"luận riêng ở dưới, PDF cho loại này đang làm ở lát sau)"
+        f"luận riêng ở dưới)"
         if is_poly else
         f"D/C = {dc:.3f} (FS = {fs_val:.2f}) -> "
         f"{'ĐẠT' if r['ok'] else 'KHÔNG ĐẠT'} (chỉ N–M)",
